@@ -17,8 +17,8 @@ import { projectGetUseCase } from "./projectGetUseCase.js"
 import { projectHistory } from "./projectHistory.js"
 import type { ProjectKey } from "./projectKey.js"
 import { projectListUseCase } from "./projectListUseCase.js"
-import { projectMove } from "./projectMove.js"
 import { projectMigrate } from "./projectMigrate.js"
+import { projectMove } from "./projectMove.js"
 import { projectOrganize } from "./projectOrganize.js"
 import { projectServiceDelete } from "./projectServiceDelete.js"
 
@@ -492,7 +492,7 @@ describe("project use cases", () => {
           ownership: "registry",
           caddy: { port: 3000, domains: ["catalog.example"] },
           dev: { command: "vite --port {port}" },
-          service: { command: "bun run start", envFile: ".env", autostart: true },
+          service: { command: "bun run start", envFile: ".env", autostart: true, schedule: { onCalendar: "daily" } },
         },
       ],
     })
@@ -503,7 +503,10 @@ describe("project use cases", () => {
     const result = await projectEdit(
       useCaseOptions(repository, access),
       { owner: "alice", name: "catalog" },
-      { schemaVersion: 2, services: [{ id: "default", dev: null, service: { command: null, autostart: false } }] },
+      {
+        schemaVersion: 2,
+        services: [{ id: "default", dev: null, service: { command: null, schedule: null, autostart: false } }],
+      },
       { expectedRevision: currentRevision },
     )
 
@@ -909,7 +912,7 @@ describe("project use cases", () => {
       )
       expect(result.success).toBe(true)
       const services = (
-        repository.calls.create[0]?.project as { services: { caddy: { networkVisibility?: string } }[] }
+        repository.calls.create[0]!.project as { services: { caddy: { networkVisibility?: string } }[] }
       ).services
       expect(services[0]?.caddy.networkVisibility).toBeUndefined()
     }
@@ -955,7 +958,7 @@ describe("project use cases", () => {
       ],
     })
     const webCaddy = (
-      repository.calls.edit[0]?.project as { services: { id: string; caddy: { networkVisibility?: string } }[] }
+      repository.calls.edit[0]!.project as { services: { id: string; caddy: { networkVisibility?: string } }[] }
     ).services.find((service) => service.id === "web")?.caddy
     expect(webCaddy?.networkVisibility).toBeUndefined()
   })
@@ -1510,7 +1513,7 @@ describe("project use cases", () => {
           ],
         },
       })
-      expect((repository.calls.edit[0]?.project as Project).services).toHaveLength(2)
+      expect((repository.calls.edit[0]!.project as Project).services).toHaveLength(2)
       expect(persisted.map(([previous, next]) => [previous.services.length, next.services.length])).toEqual([[3, 2]])
     })
 

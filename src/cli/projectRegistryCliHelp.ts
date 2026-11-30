@@ -71,6 +71,9 @@ Project create/edit options:
                               Run the managed service command ('podman run …') as a rootless container of the
                               service user (edit with --service); the unit adds --rm --replace --name and stop
   --clear-service-container  Run the managed service command directly again (edit with --service)
+  --service-schedule-calendar "<expr>"  Run as a scheduled oneshot (systemd OnCalendar)
+  --service-schedule-random-delay <span>  Random delay, e.g. 15min
+  --clear-service-schedule   Remove the timer and run as a regular service
   --autostart | --no-autostart
                               Enable/disable the managed service at boot; required for the first definition
   --flush-interval <number>  Reverse proxy flush interval (-1 for immediate)

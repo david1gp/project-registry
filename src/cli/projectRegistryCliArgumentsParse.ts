@@ -1,3 +1,4 @@
+import * as a from "valibot"
 import { createResult, createResultError, type Result } from "#result"
 import { projectDomainValidate } from "../project/projectDomainValidate.js"
 import { projectServiceDevCommandValidate } from "../project/projectServiceDevCommandValidate.js"
@@ -7,6 +8,7 @@ import {
   projectServiceManagedContainers,
 } from "../project/projectServiceManagedContainers.js"
 import type { ProjectServiceOwnership } from "../project/projectServiceOwnershipSchema.js"
+import { projectServiceScheduleSchema } from "../project/projectServiceScheduleSchema.js"
 import type { ProjectRegistryCliCaddyOptions } from "./ProjectRegistryCliCaddyOptions.js"
 import type { ProjectRegistryCliInvocation } from "./ProjectRegistryCliInvocation.js"
 
@@ -88,6 +90,8 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
   let serviceCommand: string | undefined
   let serviceEnvFile: string | undefined
   let serviceContainer: ProjectServiceManagedContainer | undefined
+  let scheduleCalendar: string | undefined
+  let scheduleRandomDelay: string | undefined
   let stateFile: string | undefined
   let stateDir: string | undefined
   let kind: "proxy" | "static" | undefined
@@ -138,6 +142,7 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
       "--clear-service-command",
       "--clear-service-env-file",
       "--clear-service-container",
+      "--clear-service-schedule",
       "--autostart",
       "--no-autostart",
       "--follow",
@@ -191,6 +196,8 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
       "--service-command",
       "--service-env-file",
       "--service-container",
+      "--service-schedule-calendar",
+      "--service-schedule-random-delay",
       "-n",
       "--state-file",
       "--state-dir",
@@ -347,6 +354,18 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
           )
         }
         serviceEnvFile = value
+        continue
+      }
+      if (option === "--service-schedule-calendar") {
+        if (!a.safeParse(projectServiceScheduleSchema.entries.onCalendar, value).success)
+          return createResultError(op, "Option --service-schedule-calendar requires a safe calendar expression.")
+        scheduleCalendar = value
+        continue
+      }
+      if (option === "--service-schedule-random-delay") {
+        if (value === undefined || !a.safeParse(projectServiceScheduleSchema.entries.randomizedDelaySec, value).success)
+          return createResultError(op, "Option --service-schedule-random-delay requires a timespan, e.g. 15min.")
+        scheduleRandomDelay = value
         continue
       }
       if (option === "--service-container") {
@@ -533,6 +552,7 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
   const clearServiceCommand = booleans.has("--clear-service-command")
   const clearServiceEnvFile = booleans.has("--clear-service-env-file")
   const clearServiceContainer = booleans.has("--clear-service-container")
+  const clearSchedule = booleans.has("--clear-service-schedule")
   const autostart = booleans.has("--autostart") ? true : booleans.has("--no-autostart") ? false : undefined
   const hasManagedOptions =
     serviceCommand !== undefined ||
@@ -541,6 +561,9 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
     clearServiceEnvFile ||
     serviceContainer !== undefined ||
     clearServiceContainer ||
+    clearSchedule ||
+    scheduleCalendar !== undefined ||
+    scheduleRandomDelay !== undefined ||
     autostart !== undefined
   const follow = booleans.has("--follow") || booleans.has("-f")
   const hasNonServiceMutationOptions =
@@ -981,6 +1004,8 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
     if (serviceContainer !== undefined && clearServiceContainer) {
       return createResultError(op, "Options --service-container and --clear-service-container cannot be combined.")
     }
+    if (clearSchedule && (scheduleCalendar !== undefined || scheduleRandomDelay !== undefined))
+      return createResultError(op, "Schedule options cannot be combined with --clear-service-schedule.")
     if (booleans.has("--autostart") && booleans.has("--no-autostart")) {
       return createResultError(op, "Options --autostart and --no-autostart cannot be combined.")
     }
@@ -1008,6 +1033,9 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
                 ...(clearServiceEnvFile ? { clearEnvFile: true } : {}),
                 ...(serviceContainer === undefined ? {} : { container: serviceContainer }),
                 ...(clearServiceContainer ? { clearContainer: true } : {}),
+                ...(scheduleCalendar === undefined ? {} : { scheduleCalendar }),
+                ...(scheduleRandomDelay === undefined ? {} : { scheduleRandomDelay }),
+                ...(clearSchedule ? { clearSchedule: true } : {}),
                 ...(autostart === undefined ? {} : { autostart }),
               },
             }

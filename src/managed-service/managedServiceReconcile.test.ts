@@ -25,6 +25,49 @@ function systemctlCalls(calls: RunnerCall[]): string[] {
 }
 
 describe("managedServiceReconcile", () => {
+  test("adds, changes, leaves unchanged, and removes a scheduled timer", async () => {
+    const filesystem = managedServiceFilesystemFake()
+    const calls: RunnerCall[] = []
+    const scheduled = (calendar: string) =>
+      managedServiceProjectFixture("leo", "archive", [
+        {
+          id: "web",
+          port: 4310,
+          service: { autostart: true, command: "bun run start", schedule: { onCalendar: calendar, persistent: true } },
+        },
+      ])
+    const run = (projects: (typeof archive)[]) =>
+      managedServiceReconcile({
+        config: managedServiceConfigFixture,
+        projects,
+        filesystem,
+        projectFilesystem,
+        runner: managedServiceRunnerFake(calls),
+      })
+    const first = await run([scheduled("daily")])
+    expect(first.success && first.data.failures).toEqual([])
+    expect(systemctlCalls(calls)).toEqual(["systemctl daemon-reload", "systemctl enable --now proj-archive-web.timer"])
+    expect(filesystem.files.get(archiveUnit)).toContain("Type=oneshot")
+    calls.length = 0
+    await run([scheduled("daily")])
+    expect(calls).toEqual([])
+    await run([scheduled("hourly")])
+    expect(systemctlCalls(calls)).toEqual([
+      "systemctl daemon-reload",
+      "systemctl enable --now proj-archive-web.timer",
+      "systemctl restart proj-archive-web.timer",
+    ])
+    calls.length = 0
+    await run([archive])
+    expect(filesystem.files.has(`${unitDirectory}/proj-archive-web.timer`)).toBe(false)
+    expect(systemctlCalls(calls)).toContain("systemctl disable --now proj-archive-web.timer")
+    calls.length = 0
+    await run([scheduled("daily")])
+    calls.length = 0
+    await run([])
+    expect(systemctlCalls(calls)).toContain("systemctl disable --now proj-archive-web.timer")
+    expect(filesystem.files.has(`${unitDirectory}/proj-archive-web.timer`)).toBe(false)
+  })
   test("disabled config never touches the filesystem or systemd", async () => {
     const calls: RunnerCall[] = []
     const filesystem = managedServiceFilesystemFake({

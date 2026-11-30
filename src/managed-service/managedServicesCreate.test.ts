@@ -50,6 +50,41 @@ function servicesCreate(config: ManagedServiceConfig = managedServiceConfigFixtu
 }
 
 describe("managedServicesCreate", () => {
+  test("restarting a scheduled service runs it now and returns timer status", async () => {
+    const calls: RunnerCall[] = []
+    const scheduled = managedServiceProjectFixture("leo", "archive", [
+      {
+        id: "web",
+        port: 4310,
+        service: { autostart: true, command: "bun run start", schedule: { onCalendar: "daily", persistent: true } },
+      },
+    ])
+    const services = managedServicesCreate({
+      config: managedServiceConfigFixture,
+      projectsRead: async () => createResult([scheduled]),
+      runner: managedServiceRunnerFake(calls, (call) =>
+        call.args[0] === "show"
+          ? {
+              exitCode: 0,
+              stdout: call.args[1]?.endsWith(".timer")
+                ? "ActiveState=active\nNextElapseUSecRealtime=tomorrow\n"
+                : "ActiveState=inactive\n",
+            }
+          : { exitCode: 0 },
+      ),
+      filesystem: managedServiceFilesystemFake(),
+      projectFilesystem,
+      logStreamer: () => ({ stdout: new Response("").body!, cancel: () => {} }),
+    })
+    const result = await services.act(actor("leo"), "restart", { project: "archive", service: "web" })
+    expect(result.success && result.data.timer).toEqual({
+      unit: "proj-archive-web.timer",
+      activeState: "active",
+      nextElapse: "tomorrow",
+    })
+    expect(calls.map((call) => call.args.join(" "))).toContain("start proj-archive-web.service")
+    expect(calls.map((call) => call.args.join(" "))).not.toContain("restart proj-archive-web.service")
+  })
   test("disabled services refuse every verb without touching systemd or disk", async () => {
     const { services, calls, filesystem } = servicesCreate({ ...managedServiceConfigFixture, enabled: false })
     expect((await services.status(actor("leo"), { project: "archive" })).success).toBe(false)

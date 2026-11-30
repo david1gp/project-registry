@@ -4,17 +4,18 @@ import type { DevProcessRunner } from "../dev/DevProcessRunner.js"
 import type { DevProjectFilesystem } from "../dev/DevProjectFilesystem.js"
 import type { Project } from "../project/Project.js"
 import type { ManagedServiceConfig } from "./ManagedServiceConfig.js"
+import type { ManagedServiceContainerSpec } from "./ManagedServiceContainerSpec.js"
 import type { ManagedServiceFilesystem } from "./ManagedServiceFilesystem.js"
 import { managedServiceCommandResolve } from "./managedServiceCommandResolve.js"
-import type { ManagedServiceContainerSpec } from "./ManagedServiceContainerSpec.js"
 import { managedServiceEntriesList } from "./managedServiceEntriesList.js"
 import { managedServicePasswdPath } from "./managedServicePasswdPath.js"
 import { managedServicePasswdUserIdParse } from "./managedServicePasswdUserIdParse.js"
 import { managedServiceSystemctl } from "./managedServiceSystemctl.js"
+import { managedServiceTimerRender } from "./managedServiceTimerRender.js"
 import { managedServiceUnitMarker } from "./managedServiceUnitMarker.js"
 import { managedServiceUnitRender } from "./managedServiceUnitRender.js"
 
-const managedUnitFilePattern = /^proj-[a-z0-9][a-z0-9-]*\.service$/
+const managedUnitFilePattern = /^proj-[a-z0-9][a-z0-9-]*\.(?:service|timer)$/
 
 export type ManagedServiceReconcileSummary = {
   written: string[]
@@ -71,7 +72,7 @@ export async function managedServiceReconcile(
 
   // Units that should exist (or must be kept because their row failed to
   // resolve or collides): removal never touches these.
-  const keep = new Set<string>(listed.conflicts)
+  const keep = new Set<string>(listed.conflicts.flatMap((unit) => [unit, unit.replace(/\.service$/, ".timer")]))
   const changed = new Set<string>()
   // Container units need the service user's uid (/run/user/<uid>); resolved
   // once, only when some row asks for a container.
@@ -86,6 +87,9 @@ export async function managedServiceReconcile(
   }
   for (const entry of listed.entries) {
     keep.add(entry.unit)
+    const timerUnit = entry.unit.replace(/\.service$/, ".timer")
+    // Retain the timer on resolution failures; only release it once the service is ready.
+    keep.add(timerUnit)
     const path = join(config.unitDirectory, entry.unit)
     const commandR = await managedServiceCommandResolve({
       entry,
@@ -129,6 +133,7 @@ export async function managedServiceReconcile(
       command: commandR.data.command,
       args: commandR.data.args,
       ...(container === undefined ? {} : { container }),
+      ...(entry.managed.schedule === undefined ? {} : { schedule: entry.managed.schedule }),
     })
     if (!renderR.success) {
       summary.failures.push(`${entry.unit}: ${renderR.errorMessage}`)
@@ -140,13 +145,40 @@ export async function managedServiceReconcile(
         summary.failures.push(`${entry.unit}: an unmanaged unit with this name exists`)
         continue
       }
-      if (current === renderR.data) {
-        summary.unchanged.push(entry.unit)
-        continue
+      const timerPath = join(config.unitDirectory, timerUnit)
+      const timerCurrent = await filesystem.read(timerPath)
+      let timerContent: string | undefined
+      if (entry.managed.schedule !== undefined) {
+        const timerR = managedServiceTimerRender(entry.unit, entry.managed.schedule, entry.managed.autostart)
+        if (!timerR.success) {
+          summary.failures.push(`${entry.unit}: ${timerR.errorMessage}`)
+          continue
+        }
+        if (timerCurrent !== undefined && !timerCurrent.startsWith(managedServiceUnitMarker)) {
+          summary.failures.push(`${entry.unit}: an unmanaged timer with this name exists`)
+          continue
+        }
+        if (current !== undefined && !current.includes("Type=oneshot\n")) {
+          const stopR = await managedServiceSystemctl(runner, ["disable", "--now", entry.unit], true)
+          if (!stopR.success) {
+            summary.failures.push(`${entry.unit}: ${stopR.errorMessage}`)
+            continue
+          }
+        }
+        timerContent = timerR.data
       }
-      await filesystem.writeAtomic(path, renderR.data)
-      summary.written.push(entry.unit)
-      changed.add(entry.unit)
+      if (current === renderR.data) summary.unchanged.push(entry.unit)
+      else {
+        await filesystem.writeAtomic(path, renderR.data)
+        summary.written.push(entry.unit)
+        changed.add(entry.unit)
+      }
+      if (timerContent === undefined) keep.delete(timerUnit)
+      else if (timerCurrent !== timerContent) {
+        await filesystem.writeAtomic(timerPath, timerContent)
+        summary.written.push(timerUnit)
+        changed.add(timerUnit)
+      }
     } catch (error) {
       summary.failures.push(`${entry.unit}: ${failureMessage(error)}`)
     }
@@ -191,6 +223,30 @@ export async function managedServiceReconcile(
   }
 
   for (const entry of listed.entries) {
+    const timerUnit = entry.unit.replace(/\.service$/, ".timer")
+    if (entry.managed.schedule !== undefined) {
+      if (!summary.written.includes(entry.unit) && !summary.unchanged.includes(entry.unit)) continue
+      const timerChanged = changed.has(timerUnit)
+      if (!timerChanged && !(options.startup === true && summary.unchanged.includes(entry.unit))) continue
+      if (!entry.managed.autostart) {
+        if (timerChanged) {
+          const disabledR = await managedServiceSystemctl(runner, ["disable", "--now", timerUnit], true)
+          if (!disabledR.success) summary.failures.push(`${timerUnit}: ${disabledR.errorMessage}`)
+        }
+        continue
+      }
+      const enabledR = await managedServiceSystemctl(runner, ["enable", "--now", timerUnit])
+      if (!enabledR.success) summary.failures.push(`${timerUnit}: ${enabledR.errorMessage}`)
+      else {
+        // Restart an already-active changed timer to apply the new calendar.
+        if (timerChanged && existingNames.includes(timerUnit)) {
+          const restartR = await managedServiceSystemctl(runner, ["restart", timerUnit])
+          if (!restartR.success) summary.failures.push(`${timerUnit}: ${restartR.errorMessage}`)
+        }
+        summary.started.push(timerUnit)
+      }
+      continue
+    }
     const written = changed.has(entry.unit)
     // Unchanged units are left alone except at daemon start, so a manual
     // `svc stop`/`svc disable` survives unrelated registry mutations.

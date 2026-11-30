@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { ManagedServiceUnitSpec } from "./ManagedServiceUnitSpec.js"
+import { managedServiceTimerRender } from "./managedServiceTimerRender.js"
 import { managedServiceUnitMarker } from "./managedServiceUnitMarker.js"
 import { managedServiceUnitRender } from "./managedServiceUnitRender.js"
 
@@ -26,6 +27,17 @@ function lines(rendered: string): string[] {
 }
 
 describe("managedServiceUnitRender", () => {
+  test("renders oneshot and timer without enabling or restarting the service", () => {
+    const schedule = { onCalendar: "*-*-* 00/6:10:00", randomizedDelaySec: "15min", persistent: true }
+    const service = managedServiceUnitRender({ ...spec, schedule })
+    const timer = managedServiceTimerRender("proj-archive-web.service", schedule, true)
+    expect(service.success && service.data).toContain("Type=oneshot\n")
+    expect(service.success && service.data).not.toContain("Restart=")
+    expect(service.success && service.data).not.toContain("[Install]")
+    expect(timer.success && timer.data).toBe(
+      `${managedServiceUnitMarker}\n# project-registry-autostart: true\n[Unit]\nDescription=project-registry timer for proj-archive-web.service\n\n[Timer]\nOnCalendar=*-*-* 00/6:10:00\nRandomizedDelaySec=15min\nPersistent=true\nUnit=proj-archive-web.service\n\n[Install]\nWantedBy=timers.target\n`,
+    )
+  })
   test("renders a marker-first, unprivileged, hardened unit on the registry port", () => {
     const result = managedServiceUnitRender(spec)
     expect(result.success).toBe(true)

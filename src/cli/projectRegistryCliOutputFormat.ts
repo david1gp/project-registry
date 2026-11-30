@@ -3,8 +3,8 @@ import { createResult, createResultError, type Result } from "#result"
 import { projectFilter } from "../project/projectFilter.js"
 import { projectLabelsSchema } from "../project/projectLabelsSchema.js"
 import { projectServiceOwnershipSchema } from "../project/projectServiceOwnershipSchema.js"
+import { type HistoryPushStatus, historyPushStatusSchema } from "../project-store/historyPushStatusSchema.js"
 import { projectRegistryVersion } from "../projectRegistryVersion.js"
-import { historyPushStatusSchema, type HistoryPushStatus } from "../project-store/historyPushStatusSchema.js"
 import {
   type ProjectRegistryDaemonCloudflareDnsStatus,
   projectRegistryDaemonCloudflareDnsStatusSchema,
@@ -181,12 +181,13 @@ const managedServiceStatusSchema = a.looseObject({
   activeState: a.string(),
   subState: a.string(),
   unitFileState: a.string(),
+  timer: a.optional(a.object({ unit: a.string(), activeState: a.string(), nextElapse: a.string() })),
 })
 const managedServiceListSchema = a.object({ services: a.array(managedServiceStatusSchema) })
 const managedServiceActionSchema = a.object({ service: managedServiceStatusSchema })
 
 function managedServiceLine(status: a.InferOutput<typeof managedServiceStatusSchema>): string {
-  return `${status.owner}/${status.project}\t${status.service}\t${status.activeState}/${status.subState}\t${status.unitFileState}\t${status.port === undefined ? "worker" : `port ${status.port}`}\t${status.unit}`
+  return `${status.owner}/${status.project}\t${status.service}\t${status.activeState}/${status.subState}\t${status.unitFileState}\t${status.port === undefined ? "worker" : `port ${status.port}`}\t${status.unit}${status.timer === undefined ? "" : `\ttimer ${status.timer.activeState}, next ${status.timer.nextElapse}`}`
 }
 
 function dataParse<TSchema extends a.BaseSchema<unknown, unknown, a.BaseIssue<unknown>>>(

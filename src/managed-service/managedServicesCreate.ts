@@ -124,7 +124,12 @@ export function managedServicesCreate(options: ManagedServicesCreateOptions): Ma
       const failure = failures.find((line) => line.startsWith(`${entry.unit}:`)) ?? `${entry.unit}: unit not rendered`
       return createResultErrorCode(op, failure, "services.unavailable")
     }
-    const actionR = await managedServiceSystemctl(runner, [action, entry.unit])
+    const systemAction = entry.managed.schedule !== undefined && action === "restart" ? "start" : action
+    const systemUnit =
+      entry.managed.schedule !== undefined && (action === "enable" || action === "disable")
+        ? entry.unit.replace(/\.service$/, ".timer")
+        : entry.unit
+    const actionR = await managedServiceSystemctl(runner, [systemAction, systemUnit])
     const auditR = await managedServiceAuditAppend(options.filesystem, config.auditLogPath, {
       at: new Date(clock()).toISOString(),
       actor: actor.username,

@@ -2,6 +2,28 @@ import { describe, expect, test } from "bun:test"
 import { projectRegistryCliArgumentsParse } from "./projectRegistryCliArgumentsParse.js"
 
 describe("projectRegistryCliArgumentsParse", () => {
+  test("parses schedule options and rejects injection and conflicting clears", () => {
+    const base = ["project", "edit", "archive", "--service", "worker"]
+    const parsed = projectRegistryCliArgumentsParse([
+      ...base,
+      "--service-schedule-calendar",
+      "*-*-* 00/6:10:00",
+      "--service-schedule-random-delay",
+      "15min",
+    ])
+    expect(parsed.success && parsed.data.command).toMatchObject({
+      kind: "project-edit",
+      managed: { scheduleCalendar: "*-*-* 00/6:10:00", scheduleRandomDelay: "15min" },
+    })
+    expect(projectRegistryCliArgumentsParse([...base, "--clear-service-schedule"]).success).toBe(true)
+    for (const extra of [
+      ["--service-schedule-calendar", "daily\nExecStart=x"],
+      ["--service-schedule-random-delay", "5s;bad"],
+      ["--clear-service-schedule", "--service-schedule-calendar", "daily"],
+    ]) {
+      expect(projectRegistryCliArgumentsParse([...base, ...extra]).success).toBe(false)
+    }
+  })
   test.each([
     [["project", "list"], { kind: "project-list" }],
     [["project", "list", "--owner", "shared"], { kind: "project-list", owner: "shared" }],

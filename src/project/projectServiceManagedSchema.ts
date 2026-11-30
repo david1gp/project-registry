@@ -5,6 +5,7 @@ import {
 } from "./projectServiceDevCommandValidate.js"
 import { projectServiceEnvFileValidate } from "./projectServiceEnvFileValidate.js"
 import { projectServiceManagedContainers } from "./projectServiceManagedContainers.js"
+import { projectServiceScheduleSchema } from "./projectServiceScheduleSchema.js"
 
 /**
  * Registry-managed permanent service (`proj-<project>-<service>.service`).
@@ -37,8 +38,13 @@ export const projectServiceManagedSchema = a.pipe(
       ),
     ),
     container: a.optional(a.picklist(projectServiceManagedContainers)),
+    schedule: a.optional(projectServiceScheduleSchema),
     autostart: a.boolean(),
   }),
+  a.check(
+    (managed) => managed.schedule === undefined || managed.container === undefined,
+    "scheduled container services are not supported",
+  ),
   a.check(
     (managed) => managed.container === undefined || managed.command !== undefined,
     "container service needs an explicit service command (podman run …)",

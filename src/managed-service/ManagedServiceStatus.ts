@@ -11,4 +11,5 @@ export type ManagedServiceStatus = {
   subState: string
   unitFileState: string
   mainPid: number
+  timer?: { unit: string; activeState: string; nextElapse: string }
 }

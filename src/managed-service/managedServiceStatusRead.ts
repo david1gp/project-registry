@@ -28,6 +28,22 @@ export async function managedServiceStatusRead(
     if (!showR.success) return showR
     const properties = propertiesParse(showR.data.stdout)
     const mainPid = Number(properties.get("MainPID") ?? "0")
+    let timer: ManagedServiceStatus["timer"]
+    if (entry.managed.schedule !== undefined) {
+      const unit = entry.unit.replace(/\.service$/, ".timer")
+      const timerR = await managedServiceSystemctl(
+        runner,
+        ["show", unit, "--property=ActiveState,NextElapseUSecRealtime"],
+        true,
+      )
+      if (!timerR.success) return timerR
+      const timerProperties = propertiesParse(timerR.data.stdout)
+      timer = {
+        unit,
+        activeState: timerProperties.get("ActiveState") || "unknown",
+        nextElapse: timerProperties.get("NextElapseUSecRealtime") || "n/a",
+      }
+    }
     statuses.push({
       owner: entry.owner,
       project: entry.project,
@@ -40,6 +56,7 @@ export async function managedServiceStatusRead(
       subState: properties.get("SubState") || "unknown",
       unitFileState: properties.get("UnitFileState") || "not-found",
       mainPid: Number.isSafeInteger(mainPid) ? mainPid : 0,
+      ...(timer === undefined ? {} : { timer }),
     })
   }
   return createResult(statuses)

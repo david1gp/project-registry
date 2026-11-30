@@ -62,6 +62,8 @@ export function managedServiceUnitRender(spec: ManagedServiceUnitSpec): Result<s
   else return createResultError(op, "service command must be absolute or a bare executable name")
 
   const container = spec.container
+  if (container !== undefined && spec.schedule !== undefined)
+    return createResultError(op, "scheduled container services are not supported")
   let execLines = [`ExecStart=${[...executable, ...spec.args].map(specifierEscape).join(" ")}`]
   if (container !== undefined) {
     for (const path of [container.runtimeDirectory, container.storageRoot]) {
@@ -107,7 +109,11 @@ export function managedServiceUnitRender(spec: ManagedServiceUnitSpec): Result<s
         ]),
     "",
     "[Service]",
-    ...(container === undefined ? ["Type=simple"] : ["Type=notify", "NotifyAccess=all"]),
+    ...(spec.schedule !== undefined
+      ? ["Type=oneshot"]
+      : container === undefined
+        ? ["Type=simple"]
+        : ["Type=notify", "NotifyAccess=all"]),
     `User=${spec.user}`,
     `Group=${spec.group}`,
     `WorkingDirectory=${specifierEscape(spec.workingDirectory)}`,
@@ -115,8 +121,7 @@ export function managedServiceUnitRender(spec: ManagedServiceUnitSpec): Result<s
     ...environment.map((entry) => `Environment=${specifierEscape(entry)}`),
     ...(spec.envFile === undefined ? [] : [`EnvironmentFile=-${specifierEscape(spec.envFile)}`]),
     ...execLines,
-    "Restart=on-failure",
-    "RestartSec=5",
+    ...(spec.schedule === undefined ? ["Restart=on-failure", "RestartSec=5"] : []),
     // A systemd stop sends SIGTERM and bun exits 143 on it. Both are a
     // clean stop, never a failure; real crashes still restart above.
     "SuccessExitStatus=143 SIGTERM",
@@ -130,9 +135,7 @@ export function managedServiceUnitRender(spec: ManagedServiceUnitSpec): Result<s
     "InaccessiblePaths=-/servers",
     "PrivateTmp=yes",
     "",
-    "[Install]",
-    "WantedBy=multi-user.target",
-    "",
+    ...(spec.schedule === undefined ? ["[Install]", "WantedBy=multi-user.target", ""] : []),
   ]
   return createResult(lines.join("\n"))
 }

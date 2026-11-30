@@ -4,6 +4,34 @@ import { projectCanonicalSchema } from "./projectCanonicalSchema.js"
 import { projectServiceManagedSchema } from "./projectServiceManagedSchema.js"
 
 describe("projectServiceManagedSchema", () => {
+  test("validates schedules, defaults persistence and rejects unit injection and containers", () => {
+    const parsed = a.safeParse(projectServiceManagedSchema, {
+      autostart: true,
+      schedule: { onCalendar: "*:0/5", randomizedDelaySec: "30s" },
+    })
+    expect(parsed.success && parsed.output.schedule?.persistent).toBe(true)
+    for (const onCalendar of ["", "daily\n", "\nExecStart=evil", "daily;evil", "daily$evil", "daily=evil"]) {
+      expect(a.safeParse(projectServiceManagedSchema, { autostart: true, schedule: { onCalendar } }).success).toBe(
+        false,
+      )
+    }
+    for (const randomizedDelaySec of ["15min\n", "15min\nExecStart=x", "1min;foo", "1min=foo", "15", "1min$X"]) {
+      expect(
+        a.safeParse(projectServiceManagedSchema, {
+          autostart: true,
+          schedule: { onCalendar: "daily", randomizedDelaySec },
+        }).success,
+      ).toBe(false)
+    }
+    expect(
+      a.safeParse(projectServiceManagedSchema, {
+        autostart: true,
+        command: "podman run x",
+        container: "podman",
+        schedule: { onCalendar: "daily" },
+      }).success,
+    ).toBe(false)
+  })
   test("accepts a minimal definition (command derived later) and a full one", () => {
     expect(a.safeParse(projectServiceManagedSchema, { autostart: true }).success).toBe(true)
     expect(

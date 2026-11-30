@@ -1,3 +1,4 @@
+import type { ProjectServiceSchedule } from "../project/projectServiceScheduleSchema.js"
 import type { ManagedServiceContainerSpec } from "./ManagedServiceContainerSpec.js"
 
 export type ManagedServiceUnitSpec = {
@@ -21,4 +22,5 @@ export type ManagedServiceUnitSpec = {
   args: readonly string[]
   /** Rootless container service: `command`/`args` are a `podman run …` invocation. */
   container?: ManagedServiceContainerSpec
+  schedule?: ProjectServiceSchedule
 }

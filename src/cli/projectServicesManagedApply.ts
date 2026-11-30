@@ -9,6 +9,9 @@ export type ProjectServicesManagedPatch = {
   clearEnvFile?: boolean
   container?: ProjectServiceManagedContainer
   clearContainer?: boolean
+  scheduleCalendar?: string
+  scheduleRandomDelay?: string
+  clearSchedule?: boolean
   autostart?: boolean
 }
 
@@ -44,6 +47,13 @@ export function projectServicesManagedApply(
     const managed: Record<string, unknown> = { autostart: patch.autostart, command: patch.command }
     if (patch.envFile !== undefined) managed.envFile = patch.envFile
     if (patch.container !== undefined) managed.container = patch.container
+    if (patch.scheduleCalendar !== undefined)
+      managed.schedule = {
+        onCalendar: patch.scheduleCalendar,
+        ...(patch.scheduleRandomDelay === undefined ? {} : { randomizedDelaySec: patch.scheduleRandomDelay }),
+      }
+    else if (patch.scheduleRandomDelay !== undefined)
+      return createResultError(op, "A schedule requires --service-schedule-calendar.")
     const worker = { id: serviceId, units: [], caddy: null, ownership: "registry", service: managed }
     return createResult([...services, worker as unknown as ProjectService])
   }
@@ -61,6 +71,15 @@ export function projectServicesManagedApply(
   if (patch.clearEnvFile === true) managed.envFile = null
   if (patch.container !== undefined) managed.container = patch.container
   if (patch.clearContainer === true) managed.container = null
+  if (patch.clearSchedule === true) managed.schedule = null
+  if (patch.scheduleCalendar !== undefined || patch.scheduleRandomDelay !== undefined) {
+    const onCalendar = patch.scheduleCalendar ?? target.service?.schedule?.onCalendar
+    if (onCalendar === undefined) return createResultError(op, "A schedule requires --service-schedule-calendar.")
+    managed.schedule = {
+      onCalendar,
+      ...(patch.scheduleRandomDelay === undefined ? {} : { randomizedDelaySec: patch.scheduleRandomDelay }),
+    }
+  }
   return createResult(
     services.map((service) =>
       service.id === serviceId ? ({ ...service, service: managed } as unknown as ProjectService) : service,
