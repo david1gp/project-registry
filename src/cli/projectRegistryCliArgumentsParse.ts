@@ -513,7 +513,10 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
   if (apply && positionals[0] !== "perms") return createResultError(op, "Option --apply is only valid for perms.")
   if (all && positionals[0] !== "perms" && !(positionals[0] === "dev" && positionals[1] === "down"))
     return createResultError(op, "Option --all is only valid for perms or dev down.")
-  if (devDirectory !== undefined && !(positionals[0] === "dev" && (positionals[1] === "up" || positionals[1] === "down")))
+  if (
+    devDirectory !== undefined &&
+    !(positionals[0] === "dev" && (positionals[1] === "up" || positionals[1] === "down"))
+  )
     return createResultError(op, "Option --dir is only valid for dev up or dev down.")
 
   const pairValues: Array<[string, string, keyof ProjectRegistryCliCaddyOptions]> = [
@@ -930,7 +933,16 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
   ) {
     if (ttlMs !== undefined) return createResultError(op, "Option --ttl is only valid for dev up.")
     if (!projectNamePattern.test(value)) return projectNameError(op)
-    return createResult({ command: { kind: "dev-down", name: value, ...(devDirectory === undefined ? {} : { directory: devDirectory }), ...(all ? { all: true } : {}) }, json, socket })
+    return createResult({
+      command: {
+        kind: "dev-down",
+        name: value,
+        ...(devDirectory === undefined ? {} : { directory: devDirectory }),
+        ...(all ? { all: true } : {}),
+      },
+      json,
+      socket,
+    })
   }
   if (
     subject === "dev" &&

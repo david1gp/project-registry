@@ -201,7 +201,11 @@ describe("projectRegistryCliRun", () => {
         body: { project: "site", directory: cwd, ttlMs: 3600000, root: "/projects", service: "web" },
       },
       { path: "/api/v1/users/david/dev", method: "GET", body: undefined },
-      { path: `/api/v1/users/david/dev/site?${new URLSearchParams({ directory: cwd, all: "true" })}`, method: "DELETE", body: undefined },
+      {
+        path: `/api/v1/users/david/dev/site?${new URLSearchParams({ directory: cwd, all: "true" })}`,
+        method: "DELETE",
+        body: undefined,
+      },
     ])
     expect(outputs).toEqual([
       "DEV_URL=http://127.0.0.1:4300\nEXPIRES_AT=2023-11-14T23:13:20.000Z\nDEV_DIR=-\n",
@@ -213,7 +217,18 @@ describe("projectRegistryCliRun", () => {
   test("shows checkout metadata and sends resolved override and default directories", async () => {
     const cwd = await import("node:fs/promises").then(({ realpath }) => realpath(process.cwd()))
     const parent = await import("node:fs/promises").then(({ realpath }) => realpath(".."))
-    const lease = { projectKey: { owner: "david", name: "site" }, user: "david", port: 4300, unit: "dev-david-site.service", state: "active", ttlMs: 3600000, lastSeenAt: 1_700_000_000_000, createdAt: 1_700_000_000_000, directory: parent, instance: "wt12345678" }
+    const lease = {
+      projectKey: { owner: "david", name: "site" },
+      user: "david",
+      port: 4300,
+      unit: "dev-david-site.service",
+      state: "active",
+      ttlMs: 3600000,
+      lastSeenAt: 1_700_000_000_000,
+      createdAt: 1_700_000_000_000,
+      directory: parent,
+      instance: "wt12345678",
+    }
     const requests: Array<{ url: URL; body?: unknown }> = []
     const outputs: string[] = []
     const options = {
@@ -221,7 +236,15 @@ describe("projectRegistryCliRun", () => {
       stdout: (text: string) => outputs.push(text),
       requestFetch: async (input: string | URL | Request, init?: RequestInit & { unix?: string }) => {
         requests.push({ url: new URL(String(input)), body: init?.body ? JSON.parse(String(init.body)) : undefined })
-        return Response.json({ success: true, data: init?.method === "POST" ? lease : init?.method === "DELETE" ? { project: "site", owner: "david", stopped: true } : { leases: [lease] } })
+        return Response.json({
+          success: true,
+          data:
+            init?.method === "POST"
+              ? lease
+              : init?.method === "DELETE"
+                ? { project: "site", owner: "david", stopped: true }
+                : { leases: [lease] },
+        })
       },
     }
     expect(await projectRegistryCliRun(["dev", "up", "site", "--dir", ".."], options)).toBe(0)

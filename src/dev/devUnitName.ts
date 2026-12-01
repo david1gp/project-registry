@@ -4,7 +4,12 @@ const unitUserPattern = /^[A-Za-z_][A-Za-z0-9_.-]*\$?$/
 const unitProjectPattern = /^[a-z0-9][a-z0-9-]*$/
 const unitServicePattern = /^[a-z0-9][a-z0-9-]*$/
 
-export function devUnitName(options: { user: string; project: string; serviceId?: string; instance?: string }): Result<string> {
+export function devUnitName(options: {
+  user: string
+  project: string
+  serviceId?: string
+  instance?: string
+}): Result<string> {
   const op = "devUnitName"
   if (typeof options !== "object" || options === null) return createResultError(op, "dev unit options are required")
   if (typeof options.user !== "string" || !unitUserPattern.test(options.user)) {

@@ -561,32 +561,57 @@ describe("devLeaseUpUseCase", () => {
   test("worktrees select their matching root and have independent leases", async () => {
     const temp = await mkdtemp(join(tmpdir(), "registry-instances-"))
     try {
-      const a = join(temp, "a"), b = join(temp, "b"), main = join(b, "akademie"), wt = join(temp, "wt")
-      await mkdir(join(a, "akademie"), { recursive: true }); await mkdir(main, { recursive: true })
+      const a = join(temp, "a"),
+        b = join(temp, "b"),
+        main = join(b, "akademie"),
+        wt = join(temp, "wt")
+      await mkdir(join(a, "akademie"), { recursive: true })
+      await mkdir(main, { recursive: true })
       for (const dir of [join(a, "akademie"), main]) {
         execFileSync("git", ["init", "-q", dir])
-        execFileSync("git", ["-C", dir, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "initial"])
+        execFileSync("git", [
+          "-C",
+          dir,
+          "-c",
+          "user.name=test",
+          "-c",
+          "user.email=test@example.com",
+          "commit",
+          "-q",
+          "--allow-empty",
+          "-m",
+          "initial",
+        ])
       }
       execFileSync("git", ["-C", main, "worktree", "add", "-q", "-b", "test", wt])
       const harness = harnessCreate()
-      const common = { roots: [{ path: a }, { path: b }], userResolve: async () => createResult({ uid: process.getuid?.() ?? 0 }) }
+      const common = {
+        roots: [{ path: a }, { path: b }],
+        userResolve: async () => createResult({ uid: process.getuid?.() ?? 0 }),
+      }
       const first = await devLeaseUpUseCase(harness.options({ ...common, directory: main }))
       const capped = await devLeaseUpUseCase(harness.options({ ...common, directory: wt, maxLeasesPerUser: 1 }))
       expect(capped.success).toBe(false)
       if (!capped.success) expect(capped.errorMessage).toContain("limit 1")
       const second = await devLeaseUpUseCase(harness.options({ ...common, directory: wt }))
-      expect(first.success).toBe(true); expect(second.success).toBe(true)
+      expect(first.success).toBe(true)
+      expect(second.success).toBe(true)
       if (!first.success || !second.success) return
       expect(first.data.directory).toBe(await realpath(main))
       expect(second.data.directory).toBe(await realpath(wt))
-      expect(second.data.unit).not.toBe(first.data.unit); expect(second.data.port).not.toBe(first.data.port)
+      expect(second.data.unit).not.toBe(first.data.unit)
+      expect(second.data.port).not.toBe(first.data.port)
       const again = await devLeaseUpUseCase(harness.options({ ...common, directory: wt }))
       expect(again.success && again.data.unit).toBe(second.data.unit)
       const conflict = await devLeaseUpUseCase(harness.options({ ...common, directory: wt, serviceId: "api" }))
       expect(conflict.success).toBe(false)
-      const forbidden = await devLeaseUpUseCase(harness.options({ ...common, roots: [{ path: a }, { path: b, users: ["other"] }], directory: wt }))
+      const forbidden = await devLeaseUpUseCase(
+        harness.options({ ...common, roots: [{ path: a }, { path: b, users: ["other"] }], directory: wt }),
+      )
       expect(forbidden.success).toBe(false)
-    } finally { await rm(temp, { recursive: true, force: true }) }
+    } finally {
+      await rm(temp, { recursive: true, force: true })
+    }
   })
 
   test("a stale lease with a dead unit is replaced instead of touched", async () => {

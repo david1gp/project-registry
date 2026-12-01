@@ -74,16 +74,25 @@ async function downInternal(
       for (;;) {
         matching = candidates.find((lease) => lease.directory === directory)
         if (matching !== undefined) break
-        const gitEntry = await lstat(join(directory, ".git")).then(() => true, () => false)
+        const gitEntry = await lstat(join(directory, ".git")).then(
+          () => true,
+          () => false,
+        )
         if (gitEntry) break
         const parent = dirname(directory)
         if (parent === directory) break
         directory = parent
       }
-    } catch { /* An unrelated directory falls back to the single-lease rule. */ }
+    } catch {
+      /* An unrelated directory falls back to the single-lease rule. */
+    }
   }
   if (!options.all && matching === undefined && candidates.length > 1) {
-    return createResultErrorCode(op, `multiple dev leases for ${options.user}/${options.name}: ${candidates.map((lease) => lease.directory ?? "main").join(", ")}; specify a directory or use --all`, "projects.conflict")
+    return createResultErrorCode(
+      op,
+      `multiple dev leases for ${options.user}/${options.name}: ${candidates.map((lease) => lease.directory ?? "main").join(", ")}; specify a directory or use --all`,
+      "projects.conflict",
+    )
   }
   const selected = options.all ? candidates : [matching ?? candidates[0]!]
   // Best-effort cleanup (stop + reset-failed): `dev down` in automation

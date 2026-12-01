@@ -83,7 +83,16 @@ describe("devLeaseDownUseCase", () => {
   })
 
   test("requires a selection for multiple leases and can stop all", async () => {
-    const tracking = trackingCreate([leaseCreate(), { ...leaseCreate(), unit: "dev-tim-akademie-wt12345678.service", directory: "/tmp/worktree", instance: "wt12345678", port: 4401 }])
+    const tracking = trackingCreate([
+      leaseCreate(),
+      {
+        ...leaseCreate(),
+        unit: "dev-tim-akademie-wt12345678.service",
+        directory: "/tmp/worktree",
+        instance: "wt12345678",
+        port: 4401,
+      },
+    ])
     const runner: DevProcessRunner = async () => createResult({ exitCode: 0, stdout: "", stderr: "" })
     const ambiguous = await devLeaseDownUseCase({ user: "tim", name: "akademie", tracking, runner })
     expect(ambiguous.success).toBe(false)
@@ -98,16 +107,42 @@ describe("devLeaseDownUseCase", () => {
     const root = await mkdtemp(join(tmpdir(), "registry-down-"))
     try {
       const main = join(root, "akademie")
-      await mkdir(main); execFileSync("git", ["init", "-q", main])
-      const tracking = trackingCreate([leaseCreate(), { ...leaseCreate(), unit: "dev-tim-akademie-wt12345678.service", directory: "/other", instance: "wt12345678", port: 4401 }])
+      await mkdir(main)
+      execFileSync("git", ["init", "-q", main])
+      const tracking = trackingCreate([
+        leaseCreate(),
+        {
+          ...leaseCreate(),
+          unit: "dev-tim-akademie-wt12345678.service",
+          directory: "/other",
+          instance: "wt12345678",
+          port: 4401,
+        },
+      ])
       const runner: DevProcessRunner = async () => createResult({ exitCode: 0, stdout: "", stderr: "" })
-      const down = await devLeaseDownUseCase({ user: "tim", name: "akademie", directory: main, roots: [{ path: root }], tracking, runner })
+      const down = await devLeaseDownUseCase({
+        user: "tim",
+        name: "akademie",
+        directory: main,
+        roots: [{ path: root }],
+        tracking,
+        runner,
+      })
       expect(down.success).toBe(true)
       expect(tracking.state.leases.map((lease) => lease.directory)).toEqual(["/other"])
-      const fallback = await devLeaseDownUseCase({ user: "tim", name: "akademie", directory: await realpath(root), roots: [{ path: root }], tracking, runner })
+      const fallback = await devLeaseDownUseCase({
+        user: "tim",
+        name: "akademie",
+        directory: await realpath(root),
+        roots: [{ path: root }],
+        tracking,
+        runner,
+      })
       expect(fallback.success).toBe(true)
       expect(tracking.state.leases).toHaveLength(0)
-    } finally { await rm(root, { recursive: true, force: true }) }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 
   test("selects a nested directory without running git or crossing another repository", async () => {
@@ -121,15 +156,29 @@ describe("devLeaseDownUseCase", () => {
       execFileSync("git", ["init", "-q", otherRepo])
       const tracking = trackingCreate([
         { ...leaseCreate(), directory: await realpath(main), instance: "main" },
-        { ...leaseCreate(), unit: "dev-tim-akademie-wt12345678.service", directory: "/elsewhere", instance: "wt12345678", port: 4401 },
+        {
+          ...leaseCreate(),
+          unit: "dev-tim-akademie-wt12345678.service",
+          directory: "/elsewhere",
+          instance: "wt12345678",
+          port: 4401,
+        },
       ])
       const runner: DevProcessRunner = async () => createResult({ exitCode: 0, stdout: "", stderr: "" })
-      const unrelated = await devLeaseDownUseCase({ user: "tim", name: "akademie", directory: otherRepo, tracking, runner })
+      const unrelated = await devLeaseDownUseCase({
+        user: "tim",
+        name: "akademie",
+        directory: otherRepo,
+        tracking,
+        runner,
+      })
       expect(unrelated.success).toBe(false)
       const selected = await devLeaseDownUseCase({ user: "tim", name: "akademie", directory: nested, tracking, runner })
       expect(selected.success).toBe(true)
       expect(tracking.state.leases.map((lease) => lease.directory)).toEqual(["/elsewhere"])
-    } finally { await rm(root, { recursive: true, force: true }) }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 
   test("a stuck unit still loses its lease without any Caddy regenerate", async () => {

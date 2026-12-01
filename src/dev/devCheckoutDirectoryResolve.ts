@@ -30,10 +30,18 @@ export async function devCheckoutDirectoryResolve(options: {
     const actual = await realpath(resolve(top, common.stdout.trim()))
     const expected = await realpath(resolve(options.mainDirectory, ".git"))
     if (actual !== expected) {
-      return createResultErrorCode(op, `dev checkout ${top} is not part of repository ${options.mainDirectory}`, "dev.forbidden")
+      return createResultErrorCode(
+        op,
+        `dev checkout ${top} is not part of repository ${options.mainDirectory}`,
+        "dev.forbidden",
+      )
     }
     return createResult(top)
   } catch {
-    return createResultErrorCode(op, `cannot validate dev checkout ${top} against repository ${options.mainDirectory}`, "dev.forbidden")
+    return createResultErrorCode(
+      op,
+      `cannot validate dev checkout ${top} against repository ${options.mainDirectory}`,
+      "dev.forbidden",
+    )
   }
 }

@@ -30,7 +30,10 @@ function stateParse(value: unknown): Result<DevLeaseTrackingState> {
   if (!parsed.success || !stateIsUnique(parsed.output)) {
     return createResultError("devLeaseTrackingRead", "Dev lease tracking state is corrupt")
   }
-  return createResult({ ...parsed.output, leases: parsed.output.leases.map((lease) => ({ ...lease, instance: lease.instance ?? "main" })) })
+  return createResult({
+    ...parsed.output,
+    leases: parsed.output.leases.map((lease) => ({ ...lease, instance: lease.instance ?? "main" })),
+  })
 }
 
 export function devLeaseTrackingCreate(options: {

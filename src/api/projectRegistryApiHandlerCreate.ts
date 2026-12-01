@@ -665,7 +665,12 @@ function devUpInputParse(input: unknown): Result<DevUpInput> {
   }
   const directory = record?.directory
   if (directory !== undefined) {
-    if (typeof directory !== "string" || !directory.startsWith("/") || directory.length > 4096 || directory.includes("\0")) {
+    if (
+      typeof directory !== "string" ||
+      !directory.startsWith("/") ||
+      directory.length > 4096 ||
+      directory.includes("\0")
+    ) {
       return createResultErrorCode(op, "Dev directory must be an absolute path.", "request.invalid")
     }
     parsed.directory = directory
@@ -1363,8 +1368,13 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
         }
         const leasesR = await options.dev.tracking.read()
         if (!leasesR.success) return resultErrorResponse(leasesR, false, "projects")
-        const roots = options.dev.roots ?? (options.dev.projectsRoot === undefined ? [] : [{ path: options.dev.projectsRoot }])
-        const leases = await devLeaseDirectoriesResolve(leasesR.data.leases.filter((lease) => lease.projectKey.owner === owner), roots, options.dev.commandFilesystem)
+        const roots =
+          options.dev.roots ?? (options.dev.projectsRoot === undefined ? [] : [{ path: options.dev.projectsRoot }])
+        const leases = await devLeaseDirectoriesResolve(
+          leasesR.data.leases.filter((lease) => lease.projectKey.owner === owner),
+          roots,
+          options.dev.commandFilesystem,
+        )
         return successResponse({ leases: leases.map((lease) => devLeaseWithExpiry(lease)) })
       }
       if (route.kind === "dev-up") {
@@ -1458,15 +1468,23 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
       const downUrl = new URL(request.url)
       const directory = downUrl.searchParams.get("directory")
       const all = downUrl.searchParams.get("all")
-      if ((directory !== null && (!directory.startsWith("/") || directory.length > 4096 || directory.includes("\0"))) || (all !== null && all !== "true" && all !== "false")) {
-        return resultErrorResponse(createResultErrorCode("projectRegistryApiDevDown", "Invalid dev down selection.", "request.invalid"), false, "projects")
+      if (
+        (directory !== null && (!directory.startsWith("/") || directory.length > 4096 || directory.includes("\0"))) ||
+        (all !== null && all !== "true" && all !== "false")
+      ) {
+        return resultErrorResponse(
+          createResultErrorCode("projectRegistryApiDevDown", "Invalid dev down selection.", "request.invalid"),
+          false,
+          "projects",
+        )
       }
       const downR = await devLeaseDownUseCase({
         user: owner,
         name: route.name,
         ...(directory === null ? {} : { directory }),
         ...(all === null ? {} : { all: all === "true" }),
-        roots: options.dev.roots ?? (options.dev.projectsRoot === undefined ? [] : [{ path: options.dev.projectsRoot }]),
+        roots:
+          options.dev.roots ?? (options.dev.projectsRoot === undefined ? [] : [{ path: options.dev.projectsRoot }]),
         ...(options.dev.commandFilesystem === undefined ? {} : { filesystem: options.dev.commandFilesystem }),
         tracking: options.dev.tracking,
         runner: options.dev.processRunner,
