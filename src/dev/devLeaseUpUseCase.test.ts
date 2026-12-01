@@ -34,12 +34,21 @@ function runnerCreate(
     calls.push({ command, args, input })
     if (command === "ss") {
       const start = calls.filter((call) => call.command === "systemd-run").at(-1)
-      const port = start?.args.find((arg) => arg.startsWith("--setenv=PORT="))?.split("=").at(-1)
-      return createResult({ exitCode: 0, stdout: port ? `LISTEN 0 128 127.0.0.1:${port} 0.0.0.0:* cgroup:/test/unit\n` : "", stderr: "" })
+      const port = start?.args
+        .find((arg) => arg.startsWith("--setenv=PORT="))
+        ?.split("=")
+        .at(-1)
+      return createResult({
+        exitCode: 0,
+        stdout: port ? `LISTEN 0 128 127.0.0.1:${port} 0.0.0.0:* cgroup:/test/unit\n` : "",
+        stderr: "",
+      })
     }
-    if (command === "systemctl" && args[0] === "show") return createResult({ exitCode: 0, stdout: "/test/unit\n", stderr: "" })
+    if (command === "systemctl" && args[0] === "show")
+      return createResult({ exitCode: 0, stdout: "/test/unit\n", stderr: "" })
     if (command === "systemctl" && args[0] === "is-active") {
-      if (calls.some((call) => call.command === "systemd-run")) return createResult({ exitCode: 0, stdout: "active\n", stderr: "" })
+      if (calls.some((call) => call.command === "systemd-run"))
+        return createResult({ exitCode: 0, stdout: "active\n", stderr: "" })
       const result = behavior({ command, args, input })
       return createResult(result.stdout === "" && result.exitCode === 0 ? { ...result, stdout: "active\n" } : result)
     }
@@ -67,7 +76,6 @@ type Harness = {
   calls: RunnerCall[]
   tracking: DevLeaseTracking & { state: DevLeaseTrackingState }
   clock: { now: () => number; advance: (ms: number) => void }
-  regenerations: number
   fetchCalls: number
   options: (overrides?: Partial<DevLeaseUpUseCaseOptions>) => DevLeaseUpUseCaseOptions
 }
@@ -78,7 +86,6 @@ function harnessCreate(
     runnerBehavior?: (call: RunnerCall) => { exitCode: number; stdout: string; stderr: string }
     fetchBehavior?: () => Promise<Response>
     now?: number
-    regenerateFailure?: string
   } = {},
 ): Harness {
   const calls: RunnerCall[] = []
@@ -94,7 +101,6 @@ function harnessCreate(
     calls,
     tracking,
     clock,
-    regenerations: 0,
     fetchCalls: 0,
     options: (overrides = {}) => ({
       user: "tim",
@@ -110,12 +116,6 @@ function harnessCreate(
       fetch: fetchBehavior,
       clock: clock.now,
       wait: async (ms: number) => void clock.advance(ms),
-      regenerate: async () => {
-        harness.regenerations += 1
-        return options.regenerateFailure === undefined
-          ? createResult({ revision: "r", changed: true, applied: true, attempts: 1 })
-          : { success: false as const, op: "test", errorMessage: options.regenerateFailure }
-      },
       ...overrides,
     }),
   }
@@ -139,7 +139,6 @@ function leaseCreate(overrides: Partial<DevLeaseRecord> = {}): DevLeaseRecord {
     user: "tim",
     port: 4400,
     unit: "dev-tim-akademie.service",
-    hostname: "tim-akademie.wonder1.de",
     state: "active",
     ttlMs: 14_400_000,
     lastSeenAt: 1_700_000_000_000,
@@ -149,22 +148,21 @@ function leaseCreate(overrides: Partial<DevLeaseRecord> = {}): DevLeaseRecord {
 }
 
 describe("devLeaseUpUseCase", () => {
-  test("starts the unit with the systemd argv shape, persists the active lease, and regenerates", async () => {
+  test("starts the unit with the systemd argv shape and persists the active lease", async () => {
     const harness = harnessCreate()
     const result = await devLeaseUpUseCase(harness.options())
 
     expect(result.success).toBe(true)
     if (!result.success) return
     expect(result.data).toMatchObject({
-      hostname: "tim-akademie.wonder1.de",
       port: 4400,
       unit: "dev-tim-akademie.service",
       state: "active",
       user: "tim",
     })
+    expect(result.data).not.toHaveProperty("hostname")
     expect(harness.tracking.state.leases).toHaveLength(1)
     expect(harness.tracking.state.leases[0]).toMatchObject({ state: "active" })
-    expect(harness.regenerations).toBe(1)
     const spawn = harness.calls.find((call) => call.command === "systemd-run")
     expect(spawn).toBeDefined()
     expect(spawn!.args).toContain("--property=User=tim")
@@ -172,8 +170,8 @@ describe("devLeaseUpUseCase", () => {
     expect(spawn!.args).toContain("--working-directory=/projects/akademie")
     expect(spawn!.args).toContain("--setenv=PORT=4400")
     expect(spawn!.args).toContain("--setenv=HOST=127.0.0.1")
-    expect(spawn!.args).toContain("--setenv=DEV_URL=https://tim-akademie.wonder1.de")
-    expect(spawn!.args).toContain("--setenv=__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=tim-akademie.wonder1.de")
+    expect(spawn!.args).toContain("--setenv=DEV_URL=http://127.0.0.1:4400")
+    expect(spawn!.args.join("\n")).not.toContain("VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS")
     // `"dev": "vite"` runs the project-local vite binary on the lease port.
     expect(spawn!.args.slice(spawn!.args.indexOf("--") + 1)).toEqual([
       "/projects/akademie/node_modules/.bin/vite",
@@ -185,24 +183,40 @@ describe("devLeaseUpUseCase", () => {
     ])
   })
 
-  test("an idempotent up for the same lease touches lastSeenAt without spawning or regenerating", async () => {
+  test("an idempotent up for the same live lease returns it unchanged without spawning or regenerating", async () => {
+    const existing = leaseCreate({ createdAt: 1_700_000_000_000, lastSeenAt: 1_700_000_000_000 })
     const harness = harnessCreate({
       now: 1_700_000_001_000,
-      leases: [leaseCreate({ lastSeenAt: 1_700_000_000_000 })],
+      leases: [existing],
       runnerBehavior: (call) =>
         call.command === "systemctl"
           ? { exitCode: 0, stdout: "active\n", stderr: "" }
           : { exitCode: 0, stdout: "", stderr: "" },
     })
+    const before = harness.tracking.state
     const result = await devLeaseUpUseCase(harness.options())
 
     expect(result.success).toBe(true)
     if (!result.success) return
-    expect(result.data.lastSeenAt).toBe(1_700_000_001_000)
+    expect(result.data).toEqual(existing)
     expect(result.data.port).toBe(4400)
     expect(harness.calls.some((call) => call.command === "systemd-run")).toBe(false)
-    expect(harness.regenerations).toBe(0)
-    expect(harness.tracking.state.leases).toHaveLength(1)
+    expect(harness.tracking.state).toBe(before)
+  })
+
+  test("a configured default TTL applies unless a per-lease ttl overrides it", async () => {
+    const withDefault = harnessCreate()
+    const defaulted = await devLeaseUpUseCase(withDefault.options({ defaultTtlMs: 3_600_000 }))
+    expect(defaulted.success).toBe(true)
+    if (!defaulted.success) return
+    expect(defaulted.data.ttlMs).toBe(3_600_000)
+    expect(defaulted.data.createdAt).toBe(1_700_000_000_000)
+
+    const withOverride = harnessCreate()
+    const overridden = await devLeaseUpUseCase(withOverride.options({ defaultTtlMs: 3_600_000, ttlMs: 7_200_000 }))
+    expect(overridden.success).toBe(true)
+    if (!overridden.success) return
+    expect(overridden.data.ttlMs).toBe(7_200_000)
   })
 
   test("a spawn failure stops the unit, deletes the lease, and frees the port", async () => {
@@ -223,7 +237,6 @@ describe("devLeaseUpUseCase", () => {
       args: ["stop", "dev-tim-akademie.service"],
       input: "",
     })
-    expect(harness.regenerations).toBe(0)
   })
 
   test("rejects a response from a foreign listener and stops the unit", async () => {
@@ -232,9 +245,16 @@ describe("devLeaseUpUseCase", () => {
     const runner: DevProcessRunner = async (command, args, input) => {
       harness.calls.push({ command, args, input })
       if (command === "systemd-run") started = true
-      if (command === "ss") return createResult({ exitCode: 0, stdout: started ? "LISTEN 0 128 127.0.0.1:4400 0.0.0.0:* cgroup:/foreign\n" : "", stderr: "" })
-      if (command === "systemctl" && args[0] === "is-active") return createResult({ exitCode: 0, stdout: "active\n", stderr: "" })
-      if (command === "systemctl" && args[0] === "show") return createResult({ exitCode: 0, stdout: "/test/unit\n", stderr: "" })
+      if (command === "ss")
+        return createResult({
+          exitCode: 0,
+          stdout: started ? "LISTEN 0 128 127.0.0.1:4400 0.0.0.0:* cgroup:/foreign\n" : "",
+          stderr: "",
+        })
+      if (command === "systemctl" && args[0] === "is-active")
+        return createResult({ exitCode: 0, stdout: "active\n", stderr: "" })
+      if (command === "systemctl" && args[0] === "show")
+        return createResult({ exitCode: 0, stdout: "/test/unit\n", stderr: "" })
       return createResult({ exitCode: 0, stdout: "", stderr: "" })
     }
     const result = await devLeaseUpUseCase(harness.options({ runner }))
@@ -242,14 +262,14 @@ describe("devLeaseUpUseCase", () => {
     if (!result.success) expect(result.errorMessage).toContain("not owned exclusively")
     expect(harness.tracking.state.leases).toEqual([])
     expect(harness.calls.some((call) => call.command === "systemctl" && call.args[0] === "stop")).toBe(true)
-    expect(harness.regenerations).toBe(0)
   })
 
   test("rejects a dead unit even if a foreign server responds", async () => {
     const harness = harnessCreate()
     const runner: DevProcessRunner = async (command, args, input) => {
       harness.calls.push({ command, args, input })
-      if (command === "systemctl" && args[0] === "is-active") return createResult({ exitCode: 3, stdout: "failed\n", stderr: "" })
+      if (command === "systemctl" && args[0] === "is-active")
+        return createResult({ exitCode: 3, stdout: "failed\n", stderr: "" })
       return createResult({ exitCode: 0, stdout: "", stderr: "" })
     }
     const result = await devLeaseUpUseCase(harness.options({ runner }))
@@ -287,7 +307,6 @@ describe("devLeaseUpUseCase", () => {
       args: ["stop", "dev-tim-akademie.service"],
       input: "",
     })
-    expect(harness.regenerations).toBe(0)
   })
 
   test("three concurrent leases for one user get distinct ports", async () => {
@@ -340,18 +359,14 @@ describe("devLeaseUpUseCase", () => {
     expect(harness.tracking.state.leases).toEqual([])
   })
 
-  test("a regenerate failure stops the unit and deletes the lease", async () => {
-    const harness = harnessCreate({ regenerateFailure: "Caddy admin is down" })
+  test("an active lease persists without any Caddy regenerate", async () => {
+    const harness = harnessCreate()
     const result = await devLeaseUpUseCase(harness.options())
 
-    expect(result.success).toBe(false)
-    if (!result.success) expect(result.errorMessage).toBe("Caddy admin is down")
-    expect(harness.tracking.state.leases).toEqual([])
-    expect(harness.calls).toContainEqual({
-      command: "systemctl",
-      args: ["stop", "dev-tim-akademie.service"],
-      input: "",
-    })
+    expect(result.success).toBe(true)
+    if (!result.success) return
+    expect(result.data.state).toBe("active")
+    expect(harness.calls.some((call) => call.command === "systemd-run")).toBe(true)
   })
 
   test("a row dev.command beats the package.json dev script with substituted placeholders", async () => {
@@ -508,6 +523,37 @@ describe("devLeaseUpUseCase", () => {
     expect(harness.calls.some((call) => call.command === "systemd-run")).toBe(false)
   })
 
+  test("an expired live lease is cleaned up and replaced with a fresh lease", async () => {
+    const expired = leaseCreate({ createdAt: 1_700_000_000_000, lastSeenAt: 1_700_000_000_000, ttlMs: 1_000 })
+    const harness = harnessCreate({
+      now: 1_700_000_010_000,
+      leases: [expired],
+      runnerBehavior: (call) =>
+        call.command === "systemctl"
+          ? { exitCode: 0, stdout: "active\n", stderr: "" }
+          : { exitCode: 0, stdout: "", stderr: "" },
+    })
+    const result = await devLeaseUpUseCase(harness.options())
+
+    expect(result.success).toBe(true)
+    if (!result.success) return
+    expect(result.data.state).toBe("active")
+    expect(result.data.createdAt).toBe(1_700_000_010_000)
+    expect(result.data.ttlMs).toBe(14_400_000)
+    expect(harness.tracking.state.leases).toHaveLength(1)
+    expect(harness.calls).toContainEqual({
+      command: "systemctl",
+      args: ["stop", "dev-tim-akademie.service"],
+      input: "",
+    })
+    expect(harness.calls).toContainEqual({
+      command: "systemctl",
+      args: ["reset-failed", "dev-tim-akademie.service"],
+      input: "",
+    })
+    expect(harness.calls.some((call) => call.command === "systemd-run")).toBe(true)
+  })
+
   test("a stale lease with a dead unit is replaced instead of touched", async () => {
     const harness = harnessCreate({
       now: 1_700_000_001_000,
@@ -525,7 +571,6 @@ describe("devLeaseUpUseCase", () => {
     if (!result.success) return
     expect(result.data.state).toBe("active")
     expect(harness.tracking.state.leases).toHaveLength(1)
-    expect(harness.regenerations).toBe(1)
     expect(harness.calls.some((call) => call.command === "systemd-run")).toBe(true)
   })
 })

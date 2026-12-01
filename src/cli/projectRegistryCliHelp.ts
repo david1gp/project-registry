@@ -87,12 +87,14 @@ Dev servers (dark-gated; the daemon needs PROJECT_REGISTRY_DEV_ENABLED=true):
                               Start an on-demand dev server for <root>/<project>; prints DEV_URL for e2e use.
                               Command: service dev.command, else the package.json dev script (vite/rsbuild/
                               next/astro run directly on the lease port), else 'bun run dev' with PORT/HOST.
-                              The server gets its own leased port and domain (<user>-<project>.wonder1.de)
-                              and reads .env.development; it never takes the preview port, so never run
-                              'bun run dev' on the preview port by hand.
+                              The server is localhost-only (http://127.0.0.1:<port>, no hostname/DNS/Caddy
+                              route) and reads .env.development; it never takes the preview port, so never
+                              run 'bun run dev' on the preview port by hand. The lease expires automatically
+                              at createdAt + ttl (default 4h); activity and re-running dev up never extend it.
   dev down <project>            Stop the on-demand dev server
   dev ls                        List on-demand dev servers
-  --ttl <ms>                    Dev server lifetime in milliseconds up to 86400000 (dev up only)
+  --ttl <ms>                    Dev server hard lifetime in milliseconds from creation, up to 86400000,
+                              default 14400000 (4h); activity never extends it (dev up only)
   --root <path>                 Dev root to use when <project> exists in several allowed roots (dev up only)
   --service <id>                Registry service whose dev.command to run (dev up only)
 

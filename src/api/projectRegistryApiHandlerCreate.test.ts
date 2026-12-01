@@ -3608,7 +3608,6 @@ describe("dev servers API (dark-gated)", () => {
       user: owner,
       port: 4300,
       unit: `dev-${owner}-${name}.service`,
-      hostname: `${owner}-${name}.wonder1.de`,
       state: "active",
       ttlMs: 14_400_000,
       lastSeenAt: 1_700_000_000_000,
@@ -3671,7 +3670,7 @@ describe("dev servers API (dark-gated)", () => {
     expect(listed.response.status).toBe(200)
     expect(listed.body).toMatchObject({
       success: true,
-      data: { leases: [{ hostname: "tim-akademie.wonder1.de", port: 4300 }] },
+      data: { leases: [{ port: 4300, unit: "dev-tim-akademie.service" }] },
     })
     expect(JSON.stringify(listed.body)).not.toContain("leo-site")
   })
@@ -3785,19 +3784,22 @@ describe("dev servers API enabled lifecycle (D2)", () => {
     expect(started.body).toMatchObject({
       success: true,
       data: {
-        hostname: "tim-akademie.wonder1.de",
         port: 4400,
         unit: "dev-tim-akademie.service",
         state: "active",
         user: "tim",
         projectKey: { owner: "tim", name: "akademie" },
+        expiresAt: 1_700_000_000_000 + 14_400_000,
       },
     })
     const spawn = wired.calls.find((call) => call.command === "systemd-run")
     expect(spawn?.args).toContain("--property=User=tim")
     expect(spawn?.args).toContain("--property=Slice=user-1002.slice")
     expect(spawn?.args).toContain("--working-directory=/projects/akademie")
-    expect(wired.application.regenerations).toBe(1)
+    // Localhost-only: dev up injects no Caddy route, so it never regenerates.
+    expect(wired.application.regenerations).toBe(0)
+    expect(started.body).toMatchObject({ success: true })
+    if (started.body.success === true) expect(started.body.data).not.toHaveProperty("hostname")
     expect(wired.stateGet().leases).toHaveLength(1)
   })
 
@@ -3817,7 +3819,7 @@ describe("dev servers API enabled lifecycle (D2)", () => {
     expect(foreign.response.status).toBe(403)
   })
 
-  test("a second up touches the lease without spawning or regenerating again", async () => {
+  test("a second up returns the lease unchanged without spawning again", async () => {
     const wired = wiredHandlerCreate({
       runnerBehavior: (call) =>
         call.command === "systemctl" && call.args[0] === "is-active"
@@ -3835,11 +3837,12 @@ describe("dev servers API enabled lifecycle (D2)", () => {
     })
     expect(second.response.status).toBe(200)
     expect(second.body).toMatchObject({ success: true, data: { port: 4400 } })
+    expect(second.body).toEqual(first.body)
     expect(wired.calls.filter((call) => call.command === "systemd-run")).toHaveLength(spawnsBefore)
-    expect(wired.application.regenerations).toBe(1)
+    expect(wired.application.regenerations).toBe(0)
   })
 
-  test("down stops the unit, deletes the lease, and regenerates", async () => {
+  test("down stops the unit and deletes the lease without regenerating Caddy", async () => {
     const wired = wiredHandlerCreate()
     const started = await requestJson(wired.handler, "/api/v1/users/tim/dev", socketContext, "POST", {
       project: "akademie",
@@ -3850,7 +3853,7 @@ describe("dev servers API enabled lifecycle (D2)", () => {
     expect(stopped.response.status).toBe(200)
     expect(stopped.body).toMatchObject({
       success: true,
-      data: { project: "akademie", owner: "tim", hostname: "tim-akademie.wonder1.de", stopped: true },
+      data: { project: "akademie", owner: "tim", stopped: true },
     })
     expect(wired.calls).toContainEqual({
       command: "systemctl",
@@ -3858,7 +3861,7 @@ describe("dev servers API enabled lifecycle (D2)", () => {
       input: "",
     })
     expect(wired.stateGet().leases).toEqual([])
-    expect(wired.application.regenerations).toBe(2)
+    expect(wired.application.regenerations).toBe(0)
 
     const listed = await requestJson(wired.handler, "/api/v1/users/tim/dev", socketContext)
     expect(listed.body).toMatchObject({ success: true, data: { leases: [] } })

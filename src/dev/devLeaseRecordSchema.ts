@@ -4,7 +4,10 @@ const nonBlankTextSchema = a.pipe(a.string(), a.regex(/\S/))
 
 const devLeaseStateSchema = a.picklist(["starting", "active", "stopping"])
 
-export const devLeaseRecordSchema = a.strictObject({
+// Localhost-only (no hostname/DNS): new records carry no hostname. The
+// object strips unknown keys, so stored records from before the cutover that
+// still contain `hostname` parse and the field is ignored.
+export const devLeaseRecordSchema = a.object({
   projectKey: a.strictObject({
     owner: nonBlankTextSchema,
     name: nonBlankTextSchema,
@@ -13,7 +16,6 @@ export const devLeaseRecordSchema = a.strictObject({
   user: nonBlankTextSchema,
   port: a.pipe(a.number(), a.integer(), a.minValue(1), a.maxValue(65535)),
   unit: nonBlankTextSchema,
-  hostname: nonBlankTextSchema,
   state: devLeaseStateSchema,
   ttlMs: a.pipe(a.number(), a.integer(), a.minValue(1)),
   lastSeenAt: a.pipe(a.number(), a.integer(), a.minValue(0)),

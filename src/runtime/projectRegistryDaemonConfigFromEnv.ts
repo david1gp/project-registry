@@ -89,7 +89,9 @@ export function projectRegistryDaemonConfigFromEnv(
       "PROJECT_REGISTRY_CLOUDFLARE_CREDENTIALS_DIR",
       "PROJECT_REGISTRY_CLOUDFLARE_DNS_ENABLED",
       "PROJECT_REGISTRY_DEV_ENABLED",
+      "PROJECT_REGISTRY_DEV_EXPIRY_ENABLED",
       "PROJECT_REGISTRY_DEV_IDLE_EXPIRY_ENABLED",
+      "PROJECT_REGISTRY_DEV_TTL_MS",
       "PROJECT_REGISTRY_DEV_PROJECTS_ROOT",
       "PROJECT_REGISTRY_DEV_ROOTS",
       "PROJECT_REGISTRY_DEV_HEALTH_TIMEOUT_MS",
@@ -163,7 +165,13 @@ export function projectRegistryDaemonConfigFromEnv(
     )
     const cloudflareDnsEnabled = environmentBoolean(values, "PROJECT_REGISTRY_CLOUDFLARE_DNS_ENABLED")
     const devEnabled = environmentBoolean(values, "PROJECT_REGISTRY_DEV_ENABLED")
-    const devIdleExpiryEnabled = environmentBoolean(values, "PROJECT_REGISTRY_DEV_IDLE_EXPIRY_ENABLED")
+    // The old idle-expiry name stays readable only while the new toggle is
+    // unset; an explicitly set new toggle always wins.
+    const devExpiryEnabled =
+      values.PROJECT_REGISTRY_DEV_EXPIRY_ENABLED === undefined
+        ? environmentBoolean(values, "PROJECT_REGISTRY_DEV_IDLE_EXPIRY_ENABLED")
+        : environmentBoolean(values, "PROJECT_REGISTRY_DEV_EXPIRY_ENABLED")
+    const devTtlMs = environmentInteger(values, "PROJECT_REGISTRY_DEV_TTL_MS")
     const servicesEnabled = environmentBoolean(values, "PROJECT_REGISTRY_SERVICES_ENABLED")
     const privateDnsEnabled = environmentBoolean(values, "PROJECT_REGISTRY_PRIVATE_DNS_ENABLED")
     const localDomainsEnabled = environmentBoolean(values, "PROJECT_REGISTRY_LOCAL_DOMAINS_ENABLED")
@@ -227,14 +235,20 @@ export function projectRegistryDaemonConfigFromEnv(
       serverIpDiscoveryTimeoutMs,
       devHealthTimeoutMs,
     ]
+    const devTtlMsInvalid =
+      devTtlMs !== undefined && (!Number.isSafeInteger(devTtlMs) || devTtlMs <= 0 || devTtlMs > 86_400_000)
     if (
       numericValues.some((value) => Number.isNaN(value)) ||
+      devTtlMsInvalid ||
       (values.PROJECT_REGISTRY_GIT_PUSH !== undefined && gitPush === undefined) ||
       (values.PROJECT_REGISTRY_CADDY_INITIALIZE_FROM_GENERATED_CONFIG !== undefined &&
         initializeFromGeneratedConfig === undefined) ||
       (values.PROJECT_REGISTRY_CLOUDFLARE_DNS_ENABLED !== undefined && cloudflareDnsEnabled === undefined) ||
       (values.PROJECT_REGISTRY_DEV_ENABLED !== undefined && devEnabled === undefined) ||
-      (values.PROJECT_REGISTRY_DEV_IDLE_EXPIRY_ENABLED !== undefined && devIdleExpiryEnabled === undefined) ||
+      (values.PROJECT_REGISTRY_DEV_EXPIRY_ENABLED !== undefined && devExpiryEnabled === undefined) ||
+      (values.PROJECT_REGISTRY_DEV_EXPIRY_ENABLED === undefined &&
+        values.PROJECT_REGISTRY_DEV_IDLE_EXPIRY_ENABLED !== undefined &&
+        devExpiryEnabled === undefined) ||
       (values.PROJECT_REGISTRY_SERVICES_ENABLED !== undefined && servicesEnabled === undefined) ||
       (values.PROJECT_REGISTRY_PRIVATE_DNS_ENABLED !== undefined && privateDnsEnabled === undefined) ||
       (values.PROJECT_REGISTRY_LOCAL_DOMAINS_ENABLED !== undefined && localDomainsEnabled === undefined)
@@ -378,7 +392,8 @@ export function projectRegistryDaemonConfigFromEnv(
         // Deliberately inverted from this file's default-on idiom
         // (cloudflareDns above): dev verbs stay dark until the cutover.
         enabled: devEnabled === true,
-        ...(devIdleExpiryEnabled === undefined ? {} : { idleExpiryEnabled: devIdleExpiryEnabled }),
+        ...(devExpiryEnabled === undefined ? {} : { expiryEnabled: devExpiryEnabled }),
+        ...(devTtlMs === undefined ? {} : { defaultTtlMs: devTtlMs }),
         ...(values.PROJECT_REGISTRY_DEV_PROJECTS_ROOT?.trim()
           ? { projectsRoot: values.PROJECT_REGISTRY_DEV_PROJECTS_ROOT.trim() }
           : {}),

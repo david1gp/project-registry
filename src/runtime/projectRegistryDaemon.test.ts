@@ -2312,7 +2312,6 @@ describe("projectRegistryDaemonCreate dev lifecycle", () => {
       user: "tim",
       port: 4400,
       unit: `dev-tim-${overrides.name}.service`,
-      hostname: `tim-${overrides.name}.wonder1.de`,
       state: overrides.state ?? "active",
       ttlMs: overrides.ttlMs ?? 14_400_000,
       lastSeenAt: overrides.lastSeenAt ?? 1_700_000_000_000,
@@ -2350,7 +2349,7 @@ describe("projectRegistryDaemonCreate dev lifecycle", () => {
   }
 
   test("drops dead-unit leases at startup and reaps idle leases on the unref'd interval", async () => {
-    const daemonConfig = config({ dev: { enabled: true, idleExpiryEnabled: true, projectsRoot: "/projects" } })
+    const daemonConfig = config({ dev: { enabled: true, expiryEnabled: true, projectsRoot: "/projects" } })
     const files = new Map<string, string>()
     const writerR = devLeaseTrackingCreate({
       path: devLeaseTrackingPath(daemonConfig.serverIpCachePath),
@@ -2417,25 +2416,30 @@ describe("projectRegistryDaemonCreate dev lifecycle", () => {
 
       const reap = intervals.find((entry) => entry.delayMs === 60_000)
       expect(reap).toBeDefined()
-      // An alive but long-idle lease expires on the next tick and regenerates.
+      // An alive but long-idle lease expires on the next tick. Localhost-only:
+      // no Caddy route exists, so the reaper never regenerates.
       aliveUnits.add("dev-tim-neu.service")
       const idle = { ...leaseCreate({ name: "neu" }), unit: "dev-tim-neu.service", lastSeenAt: 0, ttlMs: 1_000 }
       await expect(writerR.data.write({ version: 1 as const, leases: [idle] })).resolves.toMatchObject({
         success: true,
       })
       reap!.callback()
-      await conditionWait(() => regenerations > 0)
+      await conditionWait(() =>
+        calls.some(
+          (call) => call.command === "systemctl" && call.args[0] === "stop" && call.args[1] === "dev-tim-neu.service",
+        ),
+      )
       const reapedR = await writerR.data.read()
       expect(reapedR.success && reapedR.data.leases).toEqual([])
       expect(calls).toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-neu.service"] })
-      expect(regenerations).toBe(1)
+      expect(regenerations).toBe(0)
     } finally {
       await daemonR.data.shutdown()
     }
   })
 
-  test("observed HTTP activity keeps an idle lease alive across reaper ticks", async () => {
-    const daemonConfig = config({ dev: { enabled: true, idleExpiryEnabled: true, projectsRoot: "/projects" } })
+  test("a hard-expired lease is reaped across reaper ticks without any Caddy regenerate", async () => {
+    const daemonConfig = config({ dev: { enabled: true, expiryEnabled: true, projectsRoot: "/projects" } })
     const files = new Map<string, string>()
     const writerR = devLeaseTrackingCreate({
       path: devLeaseTrackingPath(daemonConfig.serverIpCachePath),
@@ -2443,7 +2447,8 @@ describe("projectRegistryDaemonCreate dev lifecycle", () => {
     })
     expect(writerR.success).toBe(true)
     if (!writerR.success) return
-    // Idle far past its TTL: without the activity signal the next tick reaps it.
+    // Expired long past its hard TTL: the next tick reaps it. Localhost-only:
+    // there is no activity signal and no Caddy route, so nothing regenerates.
     const idle = { ...leaseCreate({ name: "neu" }), unit: "dev-tim-neu.service", lastSeenAt: 0, ttlMs: 1_000 }
     await expect(writerR.data.write({ version: 1 as const, leases: [idle] })).resolves.toMatchObject({
       success: true,
@@ -2463,7 +2468,6 @@ describe("projectRegistryDaemonCreate dev lifecycle", () => {
       status: () => ({ pending: false }),
       stop: async () => undefined,
     }
-    const activitySeenAt = Date.now()
     const fakeFilesystem = filesystemCreate()
     const fakeServers = serverFactoryCreate(fakeFilesystem.entries)
     const daemonR = projectRegistryDaemonCreate({
@@ -2474,9 +2478,6 @@ describe("projectRegistryDaemonCreate dev lifecycle", () => {
       serverFactory: fakeServers.factory,
       serverIpFetch: async () => new Response("203.0.113.10\n"),
       devTrackingFilesystem: trackingFilesystemCreate(files),
-      devActivity: {
-        hostsCurrent: async () => [{ host: "tim-neu.wonder1.de", seenAt: activitySeenAt }],
-      },
       devProcessRunner: async (command, args) => {
         calls.push({ command, args })
         if (command === "systemctl" && args[0] === "is-active") {
@@ -2500,25 +2501,28 @@ describe("projectRegistryDaemonCreate dev lifecycle", () => {
     if (!daemonR.success) return
     try {
       expect((await daemonR.data.start()).success).toBe(true)
-      // Reseed after startup so the tick below is what touches the lease.
+      // Reseed after startup so the tick below is what reaps the lease.
       await expect(writerR.data.write({ version: 1 as const, leases: [idle] })).resolves.toMatchObject({
         success: true,
       })
+      // The startup tick already stopped this unit once; clear so the wait
+      // below only sees the reaper tick's stop.
+      calls.length = 0
       const reap = intervals.find((entry) => entry.delayMs === 60_000)
       expect(reap).toBeDefined()
       reap!.callback()
-      await conditionWait(() => {
-        const value = files.get(devLeaseTrackingPath(daemonConfig.serverIpCachePath))
-        return value?.includes(`"lastSeenAt":${activitySeenAt}`) ?? false
-      })
-      // A touch persists the lease but changes no route: no Caddy reload, no stop.
+      await conditionWait(() =>
+        calls.some(
+          (call) => call.command === "systemctl" && call.args[0] === "stop" && call.args[1] === "dev-tim-neu.service",
+        ),
+      )
+      // Hard expiry stops and drops the lease with no Caddy regenerate.
       const reapedR = await writerR.data.read()
       expect(reapedR.success).toBe(true)
       if (!reapedR.success) return
-      expect(reapedR.data.leases).toHaveLength(1)
-      expect(reapedR.data.leases[0]?.lastSeenAt).toBe(activitySeenAt)
+      expect(reapedR.data.leases).toEqual([])
       expect(regenerations).toBe(0)
-      expect(calls).not.toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-neu.service"] })
+      expect(calls).toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-neu.service"] })
     } finally {
       await daemonR.data.shutdown()
     }

@@ -23,6 +23,7 @@ import type { DevProcessRunner } from "../dev/DevProcessRunner.js"
 import type { DevProjectFilesystem } from "../dev/DevProjectFilesystem.js"
 import type { DevRoot } from "../dev/DevRoot.js"
 import { devLeaseDownUseCase } from "../dev/devLeaseDownUseCase.js"
+import type { DevLeaseRecord } from "../dev/devLeaseRecordSchema.js"
 import { devLeaseUpUseCase } from "../dev/devLeaseUpUseCase.js"
 import type { ProjectDocsPublicationStore } from "../docs/ProjectDocsPublicationStore.js"
 import { projectDocsPagePathIsValid, projectDocsPagePathNormalize } from "../docs/projectDocsPagePathIsValid.js"
@@ -76,6 +77,7 @@ type ApiHandlerOptions = {
     processRunner?: DevProcessRunner
     projectsRoot?: string
     roots?: readonly DevRoot[]
+    defaultTtlMs?: number
     healthTimeoutMs?: number
     userResolve?: (username: string) => PromiseResult<{ uid: number }>
     commandFilesystem?: DevProjectFilesystem
@@ -620,6 +622,10 @@ function devOwnerAuthorize(actor: Actor, owner: string): Result<void> {
 }
 
 const maximumDevTtlMs = 86_400_000
+
+function devLeaseWithExpiry(lease: DevLeaseRecord): DevLeaseRecord & { expiresAt: number } {
+  return { ...lease, expiresAt: lease.createdAt + lease.ttlMs }
+}
 
 type DevUpInput = { name: string; ttlMs?: number; serviceId?: string; rootPath?: string }
 
@@ -1350,7 +1356,9 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
         const leasesR = await options.dev.tracking.read()
         if (!leasesR.success) return resultErrorResponse(leasesR, false, "projects")
         return successResponse({
-          leases: leasesR.data.leases.filter((lease) => lease.projectKey.owner === owner),
+          leases: leasesR.data.leases
+            .filter((lease) => lease.projectKey.owner === owner)
+            .map((lease) => devLeaseWithExpiry(lease)),
         })
       }
       if (route.kind === "dev-up") {
@@ -1406,6 +1414,7 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
           userResolve: options.dev.userResolve,
           ...(options.dev.projectsRoot === undefined ? {} : { projectsRoot: options.dev.projectsRoot }),
           ...(options.dev.roots === undefined ? {} : { roots: options.dev.roots }),
+          ...(options.dev.defaultTtlMs === undefined ? {} : { defaultTtlMs: options.dev.defaultTtlMs }),
           ...(options.dev.healthTimeoutMs === undefined ? {} : { healthTimeoutMs: options.dev.healthTimeoutMs }),
           ...(options.dev.commandFilesystem === undefined ? {} : { commandFilesystem: options.dev.commandFilesystem }),
           ...(options.dev.command === undefined ? {} : { command: options.dev.command }),
@@ -1413,10 +1422,9 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
           ...(options.dev.fetch === undefined ? {} : { fetch: options.dev.fetch }),
           ...(options.dev.clock === undefined ? {} : { clock: options.dev.clock }),
           ...(options.dev.wait === undefined ? {} : { wait: options.dev.wait }),
-          regenerate: () => options.caddyApplication.regenerate(),
         })
         if (!upR.success) return resultErrorResponse(upR, false, "projects")
-        return successResponse(upR.data)
+        return successResponse(devLeaseWithExpiry(upR.data))
       }
       if (options.dev?.tracking === undefined) {
         return errorResponse(
@@ -1445,7 +1453,6 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
         name: route.name,
         tracking: options.dev.tracking,
         runner: options.dev.processRunner,
-        regenerate: () => options.caddyApplication.regenerate(),
       })
       if (!downR.success) return resultErrorResponse(downR, false, "projects")
       return successResponse(downR.data)

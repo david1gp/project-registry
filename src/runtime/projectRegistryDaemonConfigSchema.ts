@@ -158,7 +158,8 @@ const devRootSchema = a.strictObject({
 
 const devSchema = a.strictObject({
   enabled: a.optional(a.boolean(), false),
-  idleExpiryEnabled: a.optional(a.boolean()),
+  expiryEnabled: a.optional(a.boolean(), true),
+  defaultTtlMs: a.optional(a.pipe(a.number(), a.integer(), a.minValue(1), a.maxValue(86_400_000)), 14_400_000),
   projectsRoot: a.optional(absolutePathSchema),
   roots: a.optional(a.array(devRootSchema)),
   healthTimeoutMs: a.optional(a.pipe(a.number(), a.integer(), a.minValue(1_000), a.maxValue(600_000))),
@@ -239,7 +240,8 @@ const privateDnsSchema = a.strictObject({
   upstreamResolvers: a.optional(a.pipe(a.array(ipv4Schema), a.minLength(1)), ["1.1.1.1", "8.8.8.8"]),
   credentialsDirectory: a.optional(absolutePathSchema, "/etc/project-registry/tailscale"),
   // Zones whose every subdomain answers with the node address on the private
-  // resolver (dev lease hostnames). Must be zones from the Tailscale zone policy.
+  // resolver (covered private hostnames need no per-host record). Must be zones
+  // from the Tailscale zone policy.
   wildcardZones: a.optional(
     a.array(
       a.pipe(

@@ -156,7 +156,6 @@ describe("projectRegistryCliRun", () => {
       user: "david",
       port: 4300,
       unit: "dev-david-site.service",
-      hostname: "david-site.wonder1.de",
       state: "active",
       ttlMs: 3600000,
       lastSeenAt: 1_700_000_000_000,
@@ -174,7 +173,7 @@ describe("projectRegistryCliRun", () => {
       if (init?.method === "DELETE")
         return Response.json({
           success: true,
-          data: { project: "site", owner: "david", hostname: "david-site.wonder1.de", stopped: true },
+          data: { project: "site", owner: "david", stopped: true },
         })
       return Response.json({ success: true, data: { leases: [lease] } })
     }
@@ -204,8 +203,8 @@ describe("projectRegistryCliRun", () => {
       { path: "/api/v1/users/david/dev/site", method: "DELETE", body: undefined },
     ])
     expect(outputs).toEqual([
-      "DEV_URL=https://david-site.wonder1.de\n",
-      "site\tdavid\tactive\t4300\tdavid-site.wonder1.de\n",
+      "DEV_URL=http://127.0.0.1:4300\nEXPIRES_AT=2023-11-14T23:13:20.000Z\n",
+      "site\tdavid\tactive\t4300\thttp://127.0.0.1:4300\texpires 2023-11-14T23:13:20.000Z\n",
       "stopped david/site\n",
     ])
   })

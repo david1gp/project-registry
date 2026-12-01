@@ -26,7 +26,10 @@ describe("docs publisher configuration", () => {
 })
 
 describe("projectRegistryDaemonConfigFromEnv dev flag", () => {
-  test("idle expiry is independently opt-in and rejects invalid values", () => {
+  test("expiry defaults on and accepts explicit values", () => {
+    const fallback = projectRegistryDaemonConfigFromEnv({ PROJECT_REGISTRY_REPOSITORY_PATH: "/tmp/repo" })
+    expect(fallback.success).toBe(true)
+    if (fallback.success) expect(fallback.data.dev.expiryEnabled).toBe(true)
     for (const [value, expected] of [
       ["false", false],
       ["true", true],
@@ -34,23 +37,62 @@ describe("projectRegistryDaemonConfigFromEnv dev flag", () => {
       const result = projectRegistryDaemonConfigFromEnv({
         PROJECT_REGISTRY_REPOSITORY_PATH: "/tmp/repo",
         PROJECT_REGISTRY_DEV_ENABLED: "true",
-        PROJECT_REGISTRY_DEV_IDLE_EXPIRY_ENABLED: value,
+        PROJECT_REGISTRY_DEV_EXPIRY_ENABLED: value,
       })
       expect(result.success).toBe(true)
-      if (result.success) expect(result.data.dev.idleExpiryEnabled).toBe(expected)
+      if (result.success) expect(result.data.dev.expiryEnabled).toBe(expected)
     }
     const invalid = projectRegistryDaemonConfigFromEnv({
       PROJECT_REGISTRY_REPOSITORY_PATH: "/tmp/repo",
-      PROJECT_REGISTRY_DEV_IDLE_EXPIRY_ENABLED: "maybe",
+      PROJECT_REGISTRY_DEV_EXPIRY_ENABLED: "maybe",
     })
     expect(invalid.success).toBe(false)
+  })
+  test("the old idle-expiry name stays a fallback alias until the new toggle is set", () => {
+    const aliased = projectRegistryDaemonConfigFromEnv({
+      PROJECT_REGISTRY_REPOSITORY_PATH: "/tmp/repo",
+      PROJECT_REGISTRY_DEV_IDLE_EXPIRY_ENABLED: "false",
+    })
+    expect(aliased.success).toBe(true)
+    if (aliased.success) expect(aliased.data.dev.expiryEnabled).toBe(false)
+    const winner = projectRegistryDaemonConfigFromEnv({
+      PROJECT_REGISTRY_REPOSITORY_PATH: "/tmp/repo",
+      PROJECT_REGISTRY_DEV_EXPIRY_ENABLED: "true",
+      PROJECT_REGISTRY_DEV_IDLE_EXPIRY_ENABLED: "false",
+    })
+    expect(winner.success).toBe(true)
+    if (winner.success) expect(winner.data.dev.expiryEnabled).toBe(true)
+    const invalidAlias = projectRegistryDaemonConfigFromEnv({
+      PROJECT_REGISTRY_REPOSITORY_PATH: "/tmp/repo",
+      PROJECT_REGISTRY_DEV_IDLE_EXPIRY_ENABLED: "maybe",
+    })
+    expect(invalidAlias.success).toBe(false)
+  })
+  test("the daemon dev TTL defaults to 4h and accepts a positive value up to 24h", () => {
+    const fallback = projectRegistryDaemonConfigFromEnv({ PROJECT_REGISTRY_REPOSITORY_PATH: "/tmp/repo" })
+    expect(fallback.success).toBe(true)
+    if (fallback.success) expect(fallback.data.dev.defaultTtlMs).toBe(14_400_000)
+    const custom = projectRegistryDaemonConfigFromEnv({
+      PROJECT_REGISTRY_REPOSITORY_PATH: "/tmp/repo",
+      PROJECT_REGISTRY_DEV_TTL_MS: "3600000",
+    })
+    expect(custom.success).toBe(true)
+    if (custom.success) expect(custom.data.dev.defaultTtlMs).toBe(3_600_000)
+    for (const value of ["0", "-1", "1.5", "soon", "86400001"]) {
+      expect(
+        projectRegistryDaemonConfigFromEnv({
+          PROJECT_REGISTRY_REPOSITORY_PATH: "/tmp/repo",
+          PROJECT_REGISTRY_DEV_TTL_MS: value,
+        }).success,
+      ).toBe(false)
+    }
   })
   test("keeps dev verbs off when the flag is unset", () => {
     const result = projectRegistryDaemonConfigFromEnv({ PROJECT_REGISTRY_REPOSITORY_PATH: "/tmp/repo" })
 
     expect(result.success).toBe(true)
     if (!result.success) return
-    expect(result.data.dev).toEqual({ enabled: false })
+    expect(result.data.dev).toEqual({ enabled: false, expiryEnabled: true, defaultTtlMs: 14_400_000 })
   })
 
   test("enables dev verbs for each accepted truthy spelling", () => {
@@ -62,7 +104,7 @@ describe("projectRegistryDaemonConfigFromEnv dev flag", () => {
 
       expect(result.success).toBe(true)
       if (!result.success) continue
-      expect(result.data.dev).toEqual({ enabled: true })
+      expect(result.data.dev).toEqual({ enabled: true, expiryEnabled: true, defaultTtlMs: 14_400_000 })
     }
   })
 
@@ -85,7 +127,12 @@ describe("projectRegistryDaemonConfigFromEnv dev flag", () => {
     })
     expect(rooted.success).toBe(true)
     if (!rooted.success) return
-    expect(rooted.data.dev).toEqual({ enabled: true, projectsRoot: "/projects" })
+    expect(rooted.data.dev).toEqual({
+      enabled: true,
+      expiryEnabled: true,
+      defaultTtlMs: 14_400_000,
+      projectsRoot: "/projects",
+    })
 
     const relative = projectRegistryDaemonConfigFromEnv({
       PROJECT_REGISTRY_REPOSITORY_PATH: "/tmp/repo",
@@ -107,6 +154,8 @@ describe("projectRegistryDaemonConfigFromEnv dev flag", () => {
     if (!result.success) return
     expect(result.data.dev).toEqual({
       enabled: true,
+      expiryEnabled: true,
+      defaultTtlMs: 14_400_000,
       roots: [{ path: "/projects", users: ["leo", "david", "tim", "mit"] }],
       healthTimeoutMs: 120_000,
     })

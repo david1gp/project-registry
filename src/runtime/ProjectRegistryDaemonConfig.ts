@@ -58,7 +58,8 @@ export type ProjectRegistryDaemonConfig = {
   }
   dev: {
     enabled: boolean
-    idleExpiryEnabled?: boolean
+    expiryEnabled?: boolean
+    defaultTtlMs?: number
     projectsRoot?: string
     roots?: DevRoot[]
     healthTimeoutMs?: number

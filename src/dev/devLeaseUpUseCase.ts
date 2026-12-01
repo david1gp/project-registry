@@ -1,5 +1,4 @@
 import { createResult, createResultError, createResultErrorCode, type PromiseResult } from "#result"
-import type { CaddyApplicationResult } from "../caddy/CaddyApplicationResult.js"
 import type { Project } from "../project/Project.js"
 import type { ProjectPortRange } from "../project/projectPortNext.js"
 import type { ProjectService } from "../project/projectServiceSchema.js"
@@ -9,15 +8,14 @@ import type { DevProcessRunner } from "./DevProcessRunner.js"
 import type { DevProjectFilesystem } from "./DevProjectFilesystem.js"
 import type { DevRoot } from "./DevRoot.js"
 import { devCommandResolve } from "./devCommandResolve.js"
-import { devHostnameClaimValidate } from "./devHostnameClaimValidate.js"
 import type { DevLeaseRecord } from "./devLeaseRecordSchema.js"
 import { devPortAllocate } from "./devPortAllocate.js"
 import { devListeningSockets } from "./devListeningSockets.js"
 import { devRootDirectoryResolve } from "./devRootDirectoryResolve.js"
+import { devLeaseCleanup } from "./devLeaseCleanup.js"
 import { devUnitAlive } from "./devUnitAlive.js"
 import { devUnitName } from "./devUnitName.js"
 import { devUnitStart } from "./devUnitStart.js"
-import { devUnitStop } from "./devUnitStop.js"
 
 export const devLeaseDefaultTtlMs = 14_400_000
 // Cold vite/rsbuild starts (dependency pre-bundling) routinely exceed 30s.
@@ -47,7 +45,6 @@ export type DevLeaseUpUseCaseOptions = {
   defaultTtlMs?: number
   healthTimeoutMs?: number
   healthIntervalMs?: number
-  regenerate: () => PromiseResult<CaddyApplicationResult>
 }
 
 const devLeaseLoopbackHost = "127.0.0.1"
@@ -128,12 +125,20 @@ async function healthWait(options: {
       const sockets = await devListeningSockets(options.runner)
       if (!sockets.success) return sockets
       const listeners = sockets.data.filter((socket) => socket.port === options.port)
-      if (listeners.length === 0 || listeners.some((socket) => socket.cgroup !== cgroup && !socket.cgroup?.startsWith(`${cgroup}/`))) {
-        return createResultErrorCode(op, `port ${options.port} is not owned exclusively by dev unit ${options.unit}`, "caddy.unavailable")
+      if (
+        listeners.length === 0 ||
+        listeners.some((socket) => socket.cgroup !== cgroup && !socket.cgroup?.startsWith(`${cgroup}/`))
+      ) {
+        return createResultErrorCode(
+          op,
+          `port ${options.port} is not owned exclusively by dev unit ${options.unit}`,
+          "caddy.unavailable",
+        )
       }
       const stillAlive = await devUnitAlive({ runner: options.runner, unit: options.unit })
       if (!stillAlive.success) return stillAlive
-      if (!stillAlive.data) return createResultErrorCode(op, `dev unit ${options.unit} is not active`, "caddy.unavailable")
+      if (!stillAlive.data)
+        return createResultErrorCode(op, `dev unit ${options.unit} is not active`, "caddy.unavailable")
       return createResult(undefined)
     } catch {
       if (options.clock() - startedAt >= options.timeoutMs) {
@@ -153,7 +158,7 @@ export function devLeaseUpUseCase(options: DevLeaseUpUseCaseOptions): PromiseRes
 }
 
 async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): PromiseResult<DevLeaseRecord> {
-  if (options.tracking === undefined || options.runner === undefined || options.regenerate === undefined) {
+  if (options.tracking === undefined || options.runner === undefined) {
     return createResultError(op, "dev up dependencies are unavailable")
   }
   if (typeof options.user !== "string" || typeof options.name !== "string" || !Array.isArray(options.projects)) {
@@ -173,13 +178,6 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
   const stateR = await options.tracking.read()
   if (!stateR.success) return stateR
   const leases = stateR.data.leases
-  const hostnameR = devHostnameClaimValidate({
-    user: options.user,
-    project: options.name,
-    projects: options.projects,
-    leases,
-  })
-  if (!hostnameR.success) return hostnameR
   const now = clock()
 
   const sibling = leases.find(
@@ -189,7 +187,7 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
       !leaseKeyMatch(lease, options.user, options.name, options.serviceId),
   )
   if (sibling !== undefined) {
-    // The hostname is per project: a second service would share it.
+    // One lease per project: a second service needs `dev down` first.
     return createResultErrorCode(
       op,
       `dev project ${options.user}/${options.name} already runs ${sibling.serviceId === undefined ? "without a service" : `service ${sibling.serviceId}`}; run dev down first`,
@@ -201,16 +199,15 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
   if (existing !== undefined) {
     const aliveR = await devUnitAlive({ runner: options.runner, unit: existing.unit })
     if (!aliveR.success) return aliveR
-    if (aliveR.data) {
-      const touched: DevLeaseRecord = { ...existing, lastSeenAt: now }
-      const writeR = await options.tracking.write({
-        version: 1,
-        leases: leases.map((lease) => (lease === existing ? touched : lease)),
-      })
-      if (!writeR.success) return writeR
-      return createResult(touched)
+    if (aliveR.data && now < existing.createdAt + existing.ttlMs) {
+      // Hard expiry: a re-run on a live unexpired lease changes nothing, not
+      // even lastSeenAt, so the lease keeps its original createdAt + ttlMs.
+      return createResult(existing)
     }
-    await devUnitStop({ runner: options.runner, unit: existing.unit })
+    // A dead unit or a live lease already past its hard expiry is cleaned up
+    // and replaced with a fresh lease below instead of being returned: the
+    // reaper would drop an expired lease on its next tick anyway.
+    await devLeaseCleanup({ runner: options.runner, unit: existing.unit })
     base = leases.filter((lease) => lease !== existing)
     const dropR = await options.tracking.write({ version: 1, leases: base })
     if (!dropR.success) return dropR
@@ -236,7 +233,12 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
   if (!directoryR.success) return directoryR
   const socketsR = await devListeningSockets(options.runner)
   if (!socketsR.success) return socketsR
-  const portR = devPortAllocate(options.projects, base, options.portRange, socketsR.data.map((socket) => socket.port))
+  const portR = devPortAllocate(
+    options.projects,
+    base,
+    options.portRange,
+    socketsR.data.map((socket) => socket.port),
+  )
   if (!portR.success) return portR
   const commandR = await devCommandResolve({
     directory: directoryR.data.directory,
@@ -269,7 +271,6 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
     user: options.user,
     port: portR.data,
     unit: unitR.data,
-    hostname: hostnameR.data,
     state: "starting",
     ttlMs,
     lastSeenAt: now,
@@ -279,7 +280,7 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
   if (!startingR.success) return startingR
 
   async function cleanup(): Promise<void> {
-    await devUnitStop({ runner: options.runner, unit: lease.unit })
+    await devLeaseCleanup({ runner: options.runner, unit: lease.unit })
     await options.tracking.write({ version: 1, leases: base })
   }
 
@@ -291,7 +292,6 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
       uid: userR.data.uid,
       workingDirectory: directoryR.data.directory,
       port: lease.port,
-      hostname: lease.hostname,
       pathValue,
       command: commandR.data.command,
       args: commandR.data.args,
@@ -321,10 +321,8 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
     await cleanup()
     return activeR
   }
-  const regenerateR = await options.regenerate()
-  if (!regenerateR.success) {
-    await cleanup()
-    return regenerateR
-  }
+  // Localhost-only: nothing is injected into the Caddy config, so no
+  // regenerate is needed. The first post-deploy reconcile writes a config
+  // without dev-lease routes, which drops any previously generated ones.
   return createResult(active)
 }
