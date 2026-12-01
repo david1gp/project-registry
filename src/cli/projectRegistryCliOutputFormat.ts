@@ -156,6 +156,8 @@ const permsSchema = a.object({
 const devLeaseSchema = a.looseObject({
   projectKey: a.object({ owner: a.string(), name: a.string() }),
   serviceId: a.optional(a.string()),
+  directory: a.optional(a.string()),
+  instance: a.optional(a.string()),
   user: a.string(),
   port: a.pipe(a.number(), a.integer()),
   unit: a.string(),
@@ -569,13 +571,13 @@ export function projectRegistryCliOutputFormat(
     const listed = parsedData as a.InferOutput<typeof devListSchema>
     if (listed.leases.length === 0) return createResult("No dev servers.\n")
     return createResult(
-      `${listed.leases.map((lease) => `${lease.projectKey.name}\t${lease.user}\t${lease.state}\t${lease.port}\thttp://127.0.0.1:${lease.port}\texpires ${new Date(lease.createdAt + lease.ttlMs).toISOString()}`).join("\n")}\n`,
+      `PROJECT\tUSER\tSTATE\tPORT\tURL\tEXPIRES_AT\tINSTANCE\tDIR\n${listed.leases.map((lease) => `${lease.projectKey.name}\t${lease.user}\t${lease.state}\t${lease.port}\thttp://127.0.0.1:${lease.port}\texpires ${new Date(lease.createdAt + lease.ttlMs).toISOString()}\t${lease.instance ?? "main"}\t${lease.directory ?? "-"}`).join("\n")}\n`,
     )
   }
   if (command.kind === "dev-up") {
     const lease = parsedData as a.InferOutput<typeof devLeaseSchema>
     return createResult(
-      `DEV_URL=http://127.0.0.1:${lease.port}\nEXPIRES_AT=${new Date(lease.createdAt + lease.ttlMs).toISOString()}\n`,
+      `DEV_URL=http://127.0.0.1:${lease.port}\nEXPIRES_AT=${new Date(lease.createdAt + lease.ttlMs).toISOString()}\nDEV_DIR=${lease.directory ?? "-"}\n`,
     )
   }
   if (command.kind === "dev-down") {

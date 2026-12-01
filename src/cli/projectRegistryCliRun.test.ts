@@ -165,7 +165,7 @@ describe("projectRegistryCliRun", () => {
     const requestFetch = async (input: string | URL | Request, init?: RequestInit & { unix?: string }) => {
       const url = String(input)
       requests.push({
-        path: new URL(url).pathname,
+        path: new URL(url).pathname + new URL(url).search,
         method: init?.method ?? "GET",
         body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
       })
@@ -191,22 +191,46 @@ describe("projectRegistryCliRun", () => {
       ),
     ).toBe(0)
     expect(await projectRegistryCliRun(["dev", "ls"], options)).toBe(0)
-    expect(await projectRegistryCliRun(["dev", "down", "site"], options)).toBe(0)
+    expect(await projectRegistryCliRun(["dev", "down", "site", "--dir", ".", "--all"], options)).toBe(0)
+    const cwd = await import("node:fs/promises").then(({ realpath }) => realpath(process.cwd()))
 
     expect(requests).toEqual([
       {
         path: "/api/v1/users/david/dev",
         method: "POST",
-        body: { project: "site", ttlMs: 3600000, root: "/projects", service: "web" },
+        body: { project: "site", directory: cwd, ttlMs: 3600000, root: "/projects", service: "web" },
       },
       { path: "/api/v1/users/david/dev", method: "GET", body: undefined },
-      { path: "/api/v1/users/david/dev/site", method: "DELETE", body: undefined },
+      { path: `/api/v1/users/david/dev/site?${new URLSearchParams({ directory: cwd, all: "true" })}`, method: "DELETE", body: undefined },
     ])
     expect(outputs).toEqual([
-      "DEV_URL=http://127.0.0.1:4300\nEXPIRES_AT=2023-11-14T23:13:20.000Z\n",
-      "site\tdavid\tactive\t4300\thttp://127.0.0.1:4300\texpires 2023-11-14T23:13:20.000Z\n",
+      "DEV_URL=http://127.0.0.1:4300\nEXPIRES_AT=2023-11-14T23:13:20.000Z\nDEV_DIR=-\n",
+      "PROJECT\tUSER\tSTATE\tPORT\tURL\tEXPIRES_AT\tINSTANCE\tDIR\nsite\tdavid\tactive\t4300\thttp://127.0.0.1:4300\texpires 2023-11-14T23:13:20.000Z\tmain\t-\n",
       "stopped david/site\n",
     ])
+  })
+
+  test("shows checkout metadata and sends resolved override and default directories", async () => {
+    const cwd = await import("node:fs/promises").then(({ realpath }) => realpath(process.cwd()))
+    const parent = await import("node:fs/promises").then(({ realpath }) => realpath(".."))
+    const lease = { projectKey: { owner: "david", name: "site" }, user: "david", port: 4300, unit: "dev-david-site.service", state: "active", ttlMs: 3600000, lastSeenAt: 1_700_000_000_000, createdAt: 1_700_000_000_000, directory: parent, instance: "wt12345678" }
+    const requests: Array<{ url: URL; body?: unknown }> = []
+    const outputs: string[] = []
+    const options = {
+      environment: { USER: "david" },
+      stdout: (text: string) => outputs.push(text),
+      requestFetch: async (input: string | URL | Request, init?: RequestInit & { unix?: string }) => {
+        requests.push({ url: new URL(String(input)), body: init?.body ? JSON.parse(String(init.body)) : undefined })
+        return Response.json({ success: true, data: init?.method === "POST" ? lease : init?.method === "DELETE" ? { project: "site", owner: "david", stopped: true } : { leases: [lease] } })
+      },
+    }
+    expect(await projectRegistryCliRun(["dev", "up", "site", "--dir", ".."], options)).toBe(0)
+    expect(await projectRegistryCliRun(["dev", "ls"], options)).toBe(0)
+    expect(await projectRegistryCliRun(["dev", "down", "site"], options)).toBe(0)
+    expect(requests[0]?.body).toEqual({ project: "site", directory: parent })
+    expect(requests[2]?.url.searchParams.get("directory")).toBe(cwd)
+    expect(outputs[0]).toContain(`DEV_DIR=${parent}\n`)
+    expect(outputs[1]).toContain(`wt12345678\t${parent}\n`)
   })
 
   test("dispatches user default-domain commands through the owner route and selected socket", async () => {

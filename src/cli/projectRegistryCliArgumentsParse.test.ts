@@ -155,6 +155,8 @@ describe("projectRegistryCliArgumentsParse", () => {
       { kind: "project-edit", name: "site", service: "api", caddy: {}, clearDevCommand: true },
     ],
     [["dev", "down", "site"], { kind: "dev-down", name: "site" }],
+    [["dev", "up", "site", "--dir", "../wt"], { kind: "dev-up", name: "site", directory: "../wt" }],
+    [["dev", "down", "site", "--dir=../wt", "--all"], { kind: "dev-down", name: "site", directory: "../wt", all: true }],
     [["svc", "status", "archive"], { kind: "svc", verb: "status", name: "archive" }],
     [
       ["svc", "restart", "archive", "--service", "web"],
@@ -550,6 +552,10 @@ describe("projectRegistryCliArgumentsParse", () => {
     ],
     [["dev", "down", "site", "--ttl", "1000"], "Option --ttl is only valid for dev up."],
     [["dev", "ls", "--ttl", "1000"], "Option --ttl is only valid for dev up."],
+    [["dev", "up", "site", "--all"], "Option --all is only valid for perms or dev down."],
+    [["dev", "ls", "--all"], "Option --all is only valid for perms or dev down."],
+    [["dev", "ls", "--dir", "."], "Option --dir is only valid for dev up or dev down."],
+    [["dev", "up", "site", "--dir"], "Option --dir requires a directory path."],
     [["user", "cloudflare-token", "set"], "Cloudflare token command arguments are invalid."],
     [["user", "cloudflare-token", "set", "secret"], "Cloudflare token command arguments are invalid."],
     [["user", "cloudflare-token", "set", "--token", "secret"], "Cloudflare token command arguments are invalid."],
@@ -565,8 +571,7 @@ describe("projectRegistryCliArgumentsParse", () => {
     [["project", "create", "--no-dns", "--no-dns"], "Option --no-dns may only be provided once."],
     [["project", "access-logs", "site", "--no-dns"], "Unknown command or invalid syntax: project access-logs site."],
     [["project", "edit", "site", "--no-dns"], "Unknown command or invalid syntax: project edit site."],
-    [["project", "list", "--apply"], "Options --apply and --all are only valid for perms."],
-    [["dev", "ls", "--all"], "Options --apply and --all are only valid for perms."],
+    [["project", "list", "--apply"], "Option --apply is only valid for perms."],
     [["perms", "--apply", "--apply"], "Option --apply may only be provided once."],
     [["perms", "site", "extra"], "Unknown command or invalid syntax: perms site extra."],
     [["perms", "site", "--port", "3000"], "Unknown command or invalid syntax: perms site."],
@@ -622,7 +627,7 @@ describe("projectRegistryCliArgumentsParse", () => {
   test("documents the dev group in help", async () => {
     const { projectRegistryCliHelp } = await import("./projectRegistryCliHelp.js")
 
-    expect(projectRegistryCliHelp).toContain("dev up <project> [--root <path>] [--service <id>] [--ttl <ms>]")
+    expect(projectRegistryCliHelp).toContain("dev up <project> [--dir <path>] [--root <path>] [--service <id>] [--ttl <ms>]")
     expect(projectRegistryCliHelp).toContain("dev down <project>")
     expect(projectRegistryCliHelp).toContain("dev ls")
     expect(projectRegistryCliHelp).toContain("PROJECT_REGISTRY_DEV_ENABLED")

@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises"
+import { readFile, realpath } from "node:fs/promises"
 import { basename, resolve } from "node:path"
 import * as a from "valibot"
 import { createResult, createResultError, type Result, type ResultErr } from "#result"
@@ -419,6 +419,12 @@ async function commandRequest(
     if (command.kind === "dev-ls") {
       return projectRegistryCliRequest(socketPath, `/api/v1/users/${ownerPath}/dev`, {}, requestFetch)
     }
+    let directory: string
+    try {
+      directory = await realpath(resolve(process.cwd(), command.directory ?? "."))
+    } catch {
+      return createResultError("projectRegistryCliRun", `Cannot resolve dev directory: ${command.directory ?? "."}`)
+    }
     if (command.kind === "dev-up") {
       return projectRegistryCliRequest(
         socketPath,
@@ -427,6 +433,7 @@ async function commandRequest(
           method: "POST",
           body: {
             project: command.name,
+            directory,
             ...(command.ttlMs === undefined ? {} : { ttlMs: command.ttlMs }),
             ...(command.service === undefined ? {} : { service: command.service }),
             ...(command.root === undefined ? {} : { root: command.root }),
@@ -437,7 +444,7 @@ async function commandRequest(
     }
     return projectRegistryCliRequest(
       socketPath,
-      `/api/v1/users/${ownerPath}/dev/${encodeURIComponent(command.name)}`,
+      `/api/v1/users/${ownerPath}/dev/${encodeURIComponent(command.name)}?${new URLSearchParams({ directory, ...(command.all ? { all: "true" } : {}) })}`,
       { method: "DELETE" },
       requestFetch,
     )

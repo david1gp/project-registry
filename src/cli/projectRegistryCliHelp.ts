@@ -30,8 +30,8 @@ Commands:
   user default-domain unset
   user cloudflare-token set --token-stdin
   tailscale split-dns rollback (--state-file <path> | --owner <owner> --state-dir <dir>)
-  dev up <project> [--root <path>] [--service <id>] [--ttl <ms>]
-  dev down <project>
+  dev up <project> [--dir <path>] [--root <path>] [--service <id>] [--ttl <ms>]
+  dev down <project> [--dir <path>] [--all]
   dev ls
   svc status|start|stop|restart|enable|disable <project> [--service <id>]
   svc logs <project> [--service <id>] [-n <lines>] [-f]
@@ -83,18 +83,20 @@ Cloudflare credentials:
                               Read one token line from stdin; never pass it as an argument
 
 Dev servers (dark-gated; the daemon needs PROJECT_REGISTRY_DEV_ENABLED=true):
-  dev up <project> [--root <path>] [--service <id>] [--ttl <ms>]
-                              Start an on-demand dev server for <root>/<project>; prints DEV_URL for e2e use.
+  dev up <project> [--dir <path>] [--root <path>] [--service <id>] [--ttl <ms>]
+                              Start a server for the current checkout; prints DEV_URL and DEV_DIR.
                               Command: service dev.command, else the package.json dev script (vite/rsbuild/
                               next/astro run directly on the lease port), else 'bun run dev' with PORT/HOST.
                               The server is localhost-only (http://127.0.0.1:<port>, no hostname/DNS/Caddy
                               route) and reads .env.development; it never takes the preview port, so never
                               run 'bun run dev' on the preview port by hand. The lease expires automatically
                               at createdAt + ttl (default 4h); activity and re-running dev up never extend it.
-  dev down <project>            Stop the on-demand dev server
+  dev down <project> [--dir <path>] [--all]
+                              Stop the checkout's server, or all your leases with --all
   dev ls                        List on-demand dev servers
   --ttl <ms>                    Dev server hard lifetime in milliseconds from creation, up to 86400000,
                               default 14400000 (4h); activity never extends it (dev up only)
+  --dir <path>                  Checkout directory (default: current directory; up/down only)
   --root <path>                 Dev root to use when <project> exists in several allowed roots (dev up only)
   --service <id>                Registry service whose dev.command to run (dev up only)
 
