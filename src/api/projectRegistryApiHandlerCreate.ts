@@ -23,6 +23,7 @@ import type { DevProcessRunner } from "../dev/DevProcessRunner.js"
 import type { DevProjectFilesystem } from "../dev/DevProjectFilesystem.js"
 import type { DevRoot } from "../dev/DevRoot.js"
 import { devLeaseDownUseCase } from "../dev/devLeaseDownUseCase.js"
+import { devLeaseDirectoriesResolve } from "../dev/devLeaseDirectoriesResolve.js"
 import type { DevLeaseRecord } from "../dev/devLeaseRecordSchema.js"
 import { devLeaseUpUseCase } from "../dev/devLeaseUpUseCase.js"
 import type { ProjectDocsPublicationStore } from "../docs/ProjectDocsPublicationStore.js"
@@ -1362,11 +1363,9 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
         }
         const leasesR = await options.dev.tracking.read()
         if (!leasesR.success) return resultErrorResponse(leasesR, false, "projects")
-        return successResponse({
-          leases: leasesR.data.leases
-            .filter((lease) => lease.projectKey.owner === owner)
-            .map((lease) => devLeaseWithExpiry(lease)),
-        })
+        const roots = options.dev.roots ?? (options.dev.projectsRoot === undefined ? [] : [{ path: options.dev.projectsRoot }])
+        const leases = await devLeaseDirectoriesResolve(leasesR.data.leases.filter((lease) => lease.projectKey.owner === owner), roots, options.dev.commandFilesystem)
+        return successResponse({ leases: leases.map((lease) => devLeaseWithExpiry(lease)) })
       }
       if (route.kind === "dev-up") {
         const body = await requestBodyJson(request, false)
@@ -1467,6 +1466,8 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
         name: route.name,
         ...(directory === null ? {} : { directory }),
         ...(all === null ? {} : { all: all === "true" }),
+        roots: options.dev.roots ?? (options.dev.projectsRoot === undefined ? [] : [{ path: options.dev.projectsRoot }]),
+        ...(options.dev.commandFilesystem === undefined ? {} : { filesystem: options.dev.commandFilesystem }),
         tracking: options.dev.tracking,
         runner: options.dev.processRunner,
       })

@@ -8,12 +8,11 @@ import type { DevLeaseTracking } from "./DevLeaseTracking.js"
 import type { DevProcessRunner } from "./DevProcessRunner.js"
 import type { DevProjectFilesystem } from "./DevProjectFilesystem.js"
 import type { DevRoot } from "./DevRoot.js"
-import { devCheckoutDirectoryResolve } from "./devCheckoutDirectoryResolve.js"
+import { devCheckoutRootResolve } from "./devCheckoutRootResolve.js"
 import { devCommandResolve } from "./devCommandResolve.js"
 import type { DevLeaseRecord } from "./devLeaseRecordSchema.js"
 import { devPortAllocate } from "./devPortAllocate.js"
 import { devListeningSockets } from "./devListeningSockets.js"
-import { devRootDirectoryResolve } from "./devRootDirectoryResolve.js"
 import { devLeaseCleanup } from "./devLeaseCleanup.js"
 import { devUnitAlive } from "./devUnitAlive.js"
 import { devUnitName } from "./devUnitName.js"
@@ -181,21 +180,17 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
 
   const roots: readonly DevRoot[] =
     options.roots ?? (options.projectsRoot === undefined ? [] : [{ path: options.projectsRoot }])
-  const directoryR = await devRootDirectoryResolve({
-    roots, user: options.user, project: options.name,
-    ...(options.rootPath === undefined ? {} : { rootPath: options.rootPath }),
-    ...(options.commandFilesystem === undefined ? {} : { filesystem: options.commandFilesystem }),
-  })
-  if (!directoryR.success) return directoryR
   let userR: Awaited<ReturnType<DevLeaseUpUseCaseOptions["userResolve"]>>
   try { userR = await options.userResolve(options.user) } catch { return createResultError(op, "dev user resolution is unavailable") }
   if (!userR.success) return userR
-  const checkoutR = await devCheckoutDirectoryResolve({
+  const directoryR = await devCheckoutRootResolve({
+    roots, user: options.user, project: options.name, uid: userR.data.uid,
+    ...(options.rootPath === undefined ? {} : { rootPath: options.rootPath }),
     ...(options.directory === undefined ? {} : { directory: options.directory }),
-    mainDirectory: directoryR.data.directory, uid: userR.data.uid,
+    ...(options.commandFilesystem === undefined ? {} : { filesystem: options.commandFilesystem }),
   })
-  if (!checkoutR.success) return checkoutR
-  const directory = checkoutR.data
+  if (!directoryR.success) return directoryR
+  const directory = directoryR.data.checkout
   const instance = directory === directoryR.data.directory ? "main" : `wt${createHash("sha256").update(directory).digest("hex").slice(0, 8)}`
 
   const stateR = await options.tracking.read()
@@ -219,6 +214,8 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
     )
   }
   const existing = leases.find((lease) => leaseKeyMatch(lease, options.user, options.name, options.serviceId) && (lease.directory ?? directoryR.data.directory) === directory)
+  const collision = leases.find((lease) => lease.projectKey.owner === options.user && lease.projectKey.name === options.name && (lease.instance ?? "main") === instance && lease.directory !== undefined && lease.directory !== directory)
+  if (collision !== undefined) return createResultErrorCode(op, `dev instance ${instance} is already in use by ${collision.directory}; run dev down first`, "projects.conflict")
   let base = leases
   if (existing !== undefined) {
     const aliveR = await devUnitAlive({ runner: options.runner, unit: existing.unit })

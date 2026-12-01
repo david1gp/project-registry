@@ -207,6 +207,8 @@ describe("devLeaseReconcile", () => {
             "dev-tim-akademie.service                loaded active running tracked lease\n" +
             "dev-tim-orphan.service                  loaded failed failed crashed up leftover\n" +
             "dev-tim-akademie--api.service           loaded failed failed stale service unit\n" +
+            "dev-tim-akademie-wt12345678.service loaded active running orphan worktree\n" +
+            "proj-tim-akademie-wt12345678.service loaded active running preview\n" +
             "dev-hugepages.mount                     loaded active mounted hugepages\n" +
             "some-other.service                      loaded active running foreign\n",
           stderr: "",
@@ -220,11 +222,13 @@ describe("devLeaseReconcile", () => {
       clock: () => 5_000,
     })
 
-    expect(result).toEqual({ success: true, data: { changed: false, removed: 0, activated: 0, swept: 2 } })
+    expect(result).toEqual({ success: true, data: { changed: false, removed: 0, activated: 0, swept: 3 } })
     expect(tracking.state.leases).toHaveLength(1)
     expect(calls).toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-orphan.service"] })
     expect(calls).toContainEqual({ command: "systemctl", args: ["reset-failed", "dev-tim-orphan.service"] })
     expect(calls).toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-akademie--api.service"] })
+    expect(calls).toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-akademie-wt12345678.service"] })
+    expect(calls).not.toContainEqual({ command: "systemctl", args: ["stop", "proj-tim-akademie-wt12345678.service"] })
     expect(calls).not.toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-akademie.service"] })
     expect(calls.some((call) => call.args[1] === "dev-hugepages.mount" || call.args[1] === "some-other.service")).toBe(
       false,

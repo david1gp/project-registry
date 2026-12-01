@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
+import { mkdtemp, mkdir, realpath, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { createResult } from "#result"
 import type { DevLeaseTracking } from "./DevLeaseTracking.js"
 import type { DevProcessRunner } from "./DevProcessRunner.js"
@@ -83,10 +87,27 @@ describe("devLeaseDownUseCase", () => {
     const runner: DevProcessRunner = async () => createResult({ exitCode: 0, stdout: "", stderr: "" })
     const ambiguous = await devLeaseDownUseCase({ user: "tim", name: "akademie", tracking, runner })
     expect(ambiguous.success).toBe(false)
+    if (!ambiguous.success) expect(ambiguous.errorMessage).toContain("/tmp/worktree")
     expect(tracking.state.leases).toHaveLength(2)
     const all = await devLeaseDownUseCase({ user: "tim", name: "akademie", tracking, runner, all: true })
     expect(all.success).toBe(true)
     expect(tracking.state.leases).toHaveLength(0)
+  })
+
+  test("resolves legacy main directories for directory selection and single fallback", async () => {
+    const root = await mkdtemp(join(tmpdir(), "registry-down-"))
+    try {
+      const main = join(root, "akademie")
+      await mkdir(main); execFileSync("git", ["init", "-q", main])
+      const tracking = trackingCreate([leaseCreate(), { ...leaseCreate(), unit: "dev-tim-akademie-wt12345678.service", directory: "/other", instance: "wt12345678", port: 4401 }])
+      const runner: DevProcessRunner = async () => createResult({ exitCode: 0, stdout: "", stderr: "" })
+      const down = await devLeaseDownUseCase({ user: "tim", name: "akademie", directory: main, roots: [{ path: root }], tracking, runner })
+      expect(down.success).toBe(true)
+      expect(tracking.state.leases.map((lease) => lease.directory)).toEqual(["/other"])
+      const fallback = await devLeaseDownUseCase({ user: "tim", name: "akademie", directory: await realpath(root), roots: [{ path: root }], tracking, runner })
+      expect(fallback.success).toBe(true)
+      expect(tracking.state.leases).toHaveLength(0)
+    } finally { await rm(root, { recursive: true, force: true }) }
   })
 
   test("a stuck unit still loses its lease without any Caddy regenerate", async () => {

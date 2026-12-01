@@ -3,6 +3,9 @@ import { realpath } from "node:fs/promises"
 import { promisify } from "node:util"
 import { createResult, createResultError, createResultErrorCode, type PromiseResult } from "#result"
 import type { DevLeaseTracking } from "./DevLeaseTracking.js"
+import type { DevRoot } from "./DevRoot.js"
+import type { DevProjectFilesystem } from "./DevProjectFilesystem.js"
+import { devLeaseDirectoriesResolve } from "./devLeaseDirectoriesResolve.js"
 import type { DevProcessRunner } from "./DevProcessRunner.js"
 import { devLeaseCleanup } from "./devLeaseCleanup.js"
 
@@ -18,6 +21,8 @@ export function devLeaseDownUseCase(options: {
   serviceId?: string
   directory?: string
   all?: boolean
+  roots?: readonly DevRoot[]
+  filesystem?: DevProjectFilesystem
   tracking: DevLeaseTracking
   runner: DevProcessRunner
 }): PromiseResult<DevLeaseDownResult> {
@@ -35,6 +40,8 @@ async function downInternal(
     serviceId?: string
     directory?: string
     all?: boolean
+    roots?: readonly DevRoot[]
+    filesystem?: DevProjectFilesystem
     tracking: DevLeaseTracking
     runner: DevProcessRunner
   },
@@ -48,7 +55,8 @@ async function downInternal(
   }
   const stateR = await options.tracking.read()
   if (!stateR.success) return stateR
-  const candidates = stateR.data.leases.filter(
+  const leases = await devLeaseDirectoriesResolve(stateR.data.leases, options.roots ?? [], options.filesystem)
+  const candidates = leases.filter(
     (lease) =>
       lease.projectKey.owner === options.user &&
       lease.projectKey.name === options.name &&
@@ -77,7 +85,7 @@ async function downInternal(
   for (const lease of selected) await devLeaseCleanup({ runner: options.runner, unit: lease.unit })
   const writeR = await options.tracking.write({
     version: 1,
-    leases: stateR.data.leases.filter((lease) => !selected.includes(lease)),
+    leases: leases.filter((lease) => !selected.includes(lease)),
   })
   if (!writeR.success) return writeR
   return createResult({ project: options.name, owner: options.user, stopped: true })
