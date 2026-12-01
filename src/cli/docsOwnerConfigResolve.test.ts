@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test"
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { docsOwnerConfigResolve } from "./docsOwnerConfigResolve.js"
 import { projectRegistryCliRun } from "./projectRegistryCliRun.js"
 
@@ -130,6 +133,63 @@ describe("docs owner config", () => {
     })
     expect(exit).toBe(0)
     expect(requests).toEqual([`/api/v1/users/${owner}/docs/publications`])
+  })
+
+  test.each([
+    ["/tmp", "/projects/special/readme.md", "special"],
+    ["/projects/x", "/tmp/readme.md", "leo"],
+    ["/tmp", "../projects/x/readme.md", "leo"],
+  ])("matches file before cwd for %s and %s", async (cwd, filePath, owner) => {
+    expect(
+      await docsOwnerConfigResolve({
+        environment,
+        cwd,
+        filePath,
+        read,
+        realpath: async (path) => path,
+        gitCommonDir: () => undefined,
+      }),
+    ).toMatchObject({ success: true, data: owner })
+  })
+
+  test("finds the main repository from a real git worktree", async () => {
+    const root = await mkdtemp(join(tmpdir(), "docs-owner-test-"))
+    try {
+      const repos = join(root, "repos")
+      const repo = join(repos, "main")
+      const worktree = join(root, "worktree")
+      await mkdir(repo, { recursive: true })
+      const git = (...args: string[]) => {
+        const result = Bun.spawnSync(["git", "-C", repo, ...args], { stdout: "pipe", stderr: "pipe" })
+        expect(result.exitCode).toBe(0)
+      }
+      git("init")
+      git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "initial")
+      git("worktree", "add", "-b", "test-worktree", worktree)
+      const configPath = join(root, "config.json")
+      await writeFile(configPath, JSON.stringify({ docs: { rules: [{ paths: [repos], owner: "leo" }] } }))
+      expect(
+        await docsOwnerConfigResolve({ environment, cwd: worktree, filePath: join(worktree, "readme.md"), configPath }),
+      ).toMatchObject({ success: true, data: "leo" })
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("explicit owner skips even an invalid config", async () => {
+    const requests: string[] = []
+    expect(
+      await projectRegistryCliRun(["docs", "README.md", "--owner", "override"], {
+        environment,
+        docsConfigRead: async () => "{",
+        requestFetch: async (input) => {
+          requests.push(new URL(String(input)).pathname)
+          return Response.json({ success: true, data: { urls: [], indexUrls: [] } })
+        },
+        stdout: () => undefined,
+      }),
+    ).toBe(0)
+    expect(requests).toEqual(["/api/v1/users/override/docs/publications"])
   })
 
   test("invalid config prevents publishing but does not affect unrelated commands", async () => {
