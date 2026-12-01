@@ -1,7 +1,7 @@
-import { execFile } from "node:child_process"
 import { constants } from "node:fs"
 import { lstat, open, realpath, stat } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
+import { devAccessProcessRun } from "./devAccessProcessRun.js"
 
 // Read only small regular files. O_NONBLOCK prevents a hostile FIFO from hanging
 // the privileged daemon; the post-open stat also rejects devices and directories.
@@ -29,15 +29,10 @@ export async function devCheckoutFilesystemResolve(
   const check =
     accessCheck ??
     (process.getuid?.() === 0
-      ? async (path: string, username: string, isDirectory: boolean) =>
-          new Promise<boolean>((resolveCheck) => {
-            execFile(
-              "/usr/sbin/runuser",
-              ["-u", username, "--", "/usr/bin/test", "-r", path, ...(isDirectory ? ["-a", "-x", path] : [])],
-              { env: { PATH: "/usr/bin:/bin" } },
-              (error) => resolveCheck(error === null),
-            )
-          })
+      ? (path: string, username: string, isDirectory: boolean) =>
+          devAccessProcessRun("/usr/sbin/runuser", [
+            "-u", username, "--", "/usr/bin/test", "-r", path, ...(isDirectory ? ["-a", "-x", path] : []),
+          ])
       : undefined)
   const groups = new Set<number>()
   if (uid !== 0) {
