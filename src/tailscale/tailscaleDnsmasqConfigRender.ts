@@ -9,10 +9,10 @@ export type TailscaleDnsmasqConfigRenderInput = {
   listenLoopback?: boolean
   publicPassthroughs?: readonly string[]
   /**
-   * Zones whose every subdomain answers A=nodeAddress (dev lease hostnames
-   * like `<user>-<project>.wonder1.de` need no per-host record). Rendered as
-   * `address=/*.<zone>/<node>`: the apex and exact public passthroughs
-   * (more-specific `server=/host/`) still go upstream.
+   * Zones whose every subdomain answers A=nodeAddress (so covered private
+   * hostnames need no per-host record). Rendered as `address=/*.<zone>/<node>`:
+   * the apex and exact public passthroughs (more-specific `server=/host/`)
+   * still go upstream.
    */
   wildcardZones?: readonly string[]
 }

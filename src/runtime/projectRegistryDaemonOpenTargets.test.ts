@@ -214,7 +214,7 @@ test("daemon reads required private baseline before opening repository or loadin
   expect(harness.loaded).toEqual([])
 })
 
-test("private target serves the active dev lease while the public target stays clean", async () => {
+test("private target ignores active dev leases: no routes, no logger", async () => {
   const files = new Map<string, string>()
   const leaseFilesystem = {
     async readFile(path: string) {
@@ -241,7 +241,6 @@ test("private target serves the active dev lease while the public target stays c
     user: "tim",
     port: 4400,
     unit: "dev-tim-akademie.service",
-    hostname: "tim-akademie.wonder1.de",
     state: "active",
     ttlMs: 14_400_000,
     lastSeenAt: 1_700_000_000_000,
@@ -290,26 +289,27 @@ test("private target serves the active dev lease while the public target stays c
     const publicLoad = harness.loaded.find((entry) => entry.url === "http://127.0.0.1:2019/load")
     expect(privateLoad).toBeDefined()
     expect(publicLoad).toBeDefined()
-    expect(caddyConfigHostnames(privateLoad!.config)).toContain("tim-akademie.wonder1.de")
-    expect(caddyConfigHostnames(publicLoad!.config)).not.toContain("tim-akademie.wonder1.de")
-    expect(JSON.stringify(privateLoad!.config)).toContain("127.0.0.1:4400")
-    // Without an access-log root the private config stays logger-free even
-    // with active leases: the dark path emits routes only.
+    // Localhost-only: the tracked lease injects nothing anywhere. Hostnames
+    // stay exactly the project rows, the lease port never appears as an
+    // upstream, and no dev-lease logger exists.
+    expect(caddyConfigHostnames(privateLoad!.config)).toEqual(["private.example"])
+    expect(caddyConfigHostnames(publicLoad!.config)).toEqual([])
+    expect(JSON.stringify(privateLoad!.config)).not.toContain("127.0.0.1:4400")
     expect(JSON.stringify(privateLoad!.config)).not.toContain("dev-leases")
+    expect(JSON.stringify(publicLoad!.config)).not.toContain("dev-leases")
     await daemonR.data.caddyApplication.stop()
   } finally {
     await rm(root, { recursive: true, force: true })
   }
 })
 
-test("private target logs active dev leases to a shared logger when a root is configured", async () => {
+test("private target emits no dev-lease logger even with an access-log root", async () => {
   const files = new Map<string, string>()
   const lease: DevLeaseRecord = {
     projectKey: { owner: "tim", name: "akademie" },
     user: "tim",
     port: 4400,
     unit: "dev-tim-akademie.service",
-    hostname: "tim-akademie.wonder1.de",
     state: "active",
     ttlMs: 14_400_000,
     lastSeenAt: Date.now(),
@@ -375,20 +375,13 @@ test("private target logs active dev leases to a shared logger when a root is co
     const publicLoad = harness.loaded.find((entry) => entry.url === "http://127.0.0.1:2019/load")
     expect(privateLoad).toBeDefined()
     expect(publicLoad).toBeDefined()
-    const logs = privateLoad!.config.logging?.logs as Record<string, Record<string, unknown>>
-    expect(logs["dev-leases"]).toMatchObject({
-      include: ["http.log.access.dev-leases"],
-      writer: {
-        output: "file",
-        filename: `${accessLogRoot}/dev-leases/access.jsonl`,
-        mode: "0600",
-        dir_mode: "0700",
-      },
-    })
-    expect(privateLoad!.config.apps.http.servers.srv0.logs?.logger_names).toMatchObject({
-      "tim-akademie.wonder1.de": ["dev-leases"],
-    })
+    // Localhost-only: even with an access-log root configured, an active
+    // dev lease adds no shared logger and no logger_names entry.
+    const logs = (privateLoad!.config.logging?.logs ?? {}) as Record<string, unknown>
+    expect(logs).not.toHaveProperty("dev-leases")
+    expect(JSON.stringify(privateLoad!.config)).not.toContain("dev-leases")
     expect(JSON.stringify(publicLoad!.config)).not.toContain("dev-leases")
+    expect(privateLoad!.config.apps.http.servers.srv0.logs?.logger_names ?? {}).toEqual({})
     await daemonR.data.caddyApplication.stop()
   } finally {
     await rm(root, { recursive: true, force: true })

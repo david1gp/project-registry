@@ -151,13 +151,14 @@ const permsSchema = a.object({
   repaired: a.array(a.string()),
   targets: a.array(a.string()),
 })
+// Localhost-only: leases carry no hostname. Both schemas stay loose, so
+// legacy daemon responses that still contain `hostname` keep parsing.
 const devLeaseSchema = a.looseObject({
   projectKey: a.object({ owner: a.string(), name: a.string() }),
   serviceId: a.optional(a.string()),
   user: a.string(),
   port: a.pipe(a.number(), a.integer()),
   unit: a.string(),
-  hostname: a.string(),
   state: a.picklist(["starting", "active", "stopping"]),
   ttlMs: a.pipe(a.number(), a.integer()),
   lastSeenAt: a.pipe(a.number(), a.integer()),
@@ -167,7 +168,6 @@ const devListSchema = a.object({ leases: a.array(devLeaseSchema) })
 const devDownSchema = a.looseObject({
   project: a.string(),
   owner: a.string(),
-  hostname: a.string(),
   stopped: a.literal(true),
 })
 
@@ -569,12 +569,14 @@ export function projectRegistryCliOutputFormat(
     const listed = parsedData as a.InferOutput<typeof devListSchema>
     if (listed.leases.length === 0) return createResult("No dev servers.\n")
     return createResult(
-      `${listed.leases.map((lease) => `${lease.projectKey.name}\t${lease.user}\t${lease.state}\t${lease.port}\t${lease.hostname}`).join("\n")}\n`,
+      `${listed.leases.map((lease) => `${lease.projectKey.name}\t${lease.user}\t${lease.state}\t${lease.port}\thttp://127.0.0.1:${lease.port}\texpires ${new Date(lease.createdAt + lease.ttlMs).toISOString()}`).join("\n")}\n`,
     )
   }
   if (command.kind === "dev-up") {
     const lease = parsedData as a.InferOutput<typeof devLeaseSchema>
-    return createResult(`DEV_URL=https://${lease.hostname}\n`)
+    return createResult(
+      `DEV_URL=http://127.0.0.1:${lease.port}\nEXPIRES_AT=${new Date(lease.createdAt + lease.ttlMs).toISOString()}\n`,
+    )
   }
   if (command.kind === "dev-down") {
     const stopped = parsedData as a.InferOutput<typeof devDownSchema>

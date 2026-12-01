@@ -11,10 +11,6 @@ import { posixUserDirectoryCreate } from "../identity/posixUserDirectoryCreate.j
 import { localDomainsCaddyConfigReconcileCreate } from "../local-domains/localDomainsCaddyConfigReconcileCreate.js"
 import { projectPrivateTlsGateStateCreate } from "../project/projectPrivateTlsGate.js"
 import { projectRepositoryOpen } from "../project-store/projectRepositoryOpen.js"
-import type { DevLeaseActivitySource } from "../dev/DevLeaseActivitySource.js"
-import { devLeaseAccessLogPath } from "../dev/devLeaseAccessLogPath.js"
-import { devLeaseActivityFilesystemDefault } from "../dev/devLeaseActivityFilesystemDefault.js"
-import { devLeaseActivitySourceFileCreate } from "../dev/devLeaseActivitySourceFileCreate.js"
 import { devLeaseTrackingCreate } from "../dev/devLeaseTrackingCreate.js"
 import { devLeaseTrackingFilesystemDefault } from "../dev/devLeaseTrackingFilesystemDefault.js"
 import { devLeaseTrackingPath } from "../dev/devLeaseTrackingPath.js"
@@ -118,47 +114,18 @@ export async function projectRegistryDaemonOpen(
   }
 
   const config = configR.data
-  // The dev-lease sidecar is created once here and shared: the private Caddy
-  // target reads live leases for route injection while daemonCreate owns all
-  // writes (up/down/reaper) through the same instance, so the write
-  // serialization queue stays single-writer.
+  // The dev-lease sidecar is created once here and shared: daemonCreate owns
+  // all writes (up/down/reaper) through this instance, so the write
+  // serialization queue stays single-writer. Localhost-only dev leases
+  // inject nothing into the Caddy config: no route injection, no access
+  // log, and no activity source.
   const devTrackingR = devLeaseTrackingCreate({
     path: devLeaseTrackingPath(config.serverIpCachePath),
     filesystem: options.devTrackingFilesystem ?? devLeaseTrackingFilesystemDefault(),
   })
   if (!devTrackingR.success) return devTrackingR
   const devTracking = devTrackingR.data
-  const devLeasesCurrent = async () => {
-    const readR = await devTracking.read()
-    return readR.success ? createResult(readR.data.leases) : readR
-  }
   const instances = caddyInstanceTargetsResolve(config)
-  // The dev-lease access log shares the configured access-log root as a
-  // `dev-leases/` sibling of `projects/`: the private target never inherits
-  // the flat root (so both instances cannot share project logs), but only
-  // the private target writes the dev log, so no file is ever shared. An
-  // explicitly configured private root wins over the flat root. Without any
-  // root — or without a private target, the only place lease routes exist —
-  // there is no logger and no activity source: routes are still injected,
-  // and the reaper keeps its TTL-only behavior.
-  const devAccessLogRoot =
-    config.dev.enabled === true && instances.private !== undefined
-      ? (instances.private.accessLogRoot ?? config.caddyAccessLogRoot)
-      : undefined
-  // A test-injected activity source wins outright; otherwise tail the shared
-  // dev-lease log the private target writes. Either way the daemon reaper
-  // observes the same `hostsCurrent` contract.
-  let devActivity: DevLeaseActivitySource | undefined = options.devActivity
-  if (devActivity === undefined && devAccessLogRoot !== undefined) {
-    const activityPathR = devLeaseAccessLogPath(devAccessLogRoot)
-    if (activityPathR.success) {
-      const activityR = devLeaseActivitySourceFileCreate({
-        path: activityPathR.data,
-        filesystem: devLeaseActivityFilesystemDefault(),
-      })
-      if (activityR.success) devActivity = activityR.data
-    }
-  }
   // The TLS gate cell is shared by the tracker (writer, via daemonCreate)
   // and the private regenerate hook (reader). It exists only behind the
   // private-DNS switch on dual instances; otherwise both sides behave
@@ -177,13 +144,7 @@ export async function projectRegistryDaemonOpen(
         instances.private,
         config,
         privateTlsGate === undefined
-          ? {
-              devLeases: {
-                enabled: config.dev.enabled,
-                leasesCurrent: devLeasesCurrent,
-                ...(devAccessLogRoot === undefined ? {} : { accessLogRoot: devAccessLogRoot }),
-              },
-            }
+          ? undefined
           : {
               privateTls: {
                 enabled: config.privateDns.enabled,
@@ -191,11 +152,6 @@ export async function projectRegistryDaemonOpen(
                 ...(config.privateDns.nodeAddress === undefined
                   ? {}
                   : { privateListenerAddresses: [config.privateDns.nodeAddress] }),
-              },
-              devLeases: {
-                enabled: config.dev.enabled,
-                leasesCurrent: devLeasesCurrent,
-                ...(devAccessLogRoot === undefined ? {} : { accessLogRoot: devAccessLogRoot }),
               },
             },
       )
@@ -280,7 +236,6 @@ export async function projectRegistryDaemonOpen(
     repository: repositoryR.data,
     caddyApplication: caddyR.data,
     devTracking,
-    ...(devActivity === undefined ? {} : { devActivity }),
     posix,
     browserAuth: authR.data,
     ...(socketAccessResolve === undefined ? {} : { socketAccessResolve }),
