@@ -152,6 +152,14 @@ function leaseCreate(overrides: Partial<DevLeaseRecord> = {}): DevLeaseRecord {
 }
 
 describe("devLeaseUpUseCase", () => {
+  test("drops an expired sibling service before checking conflicts", async () => {
+    const harness = harnessCreate({ leases: [leaseCreate({ serviceId: "api", unit: "dev-tim-akademie--api.service", createdAt: 0 })] })
+    const result = await devLeaseUpUseCase(harness.options())
+    expect(result.success).toBe(true)
+    expect(harness.tracking.state.leases).toHaveLength(1)
+    expect(harness.tracking.state.leases[0]?.serviceId).toBeUndefined()
+  })
+
   test("refuses a unit name already tracked by a different lease", async () => {
     const harness = harnessCreate({ leases: [leaseCreate({ projectKey: { owner: "other", name: "other" } })] })
     const result = await devLeaseUpUseCase(harness.options())

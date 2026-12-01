@@ -206,8 +206,22 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
 
   const stateR = await options.tracking.read()
   if (!stateR.success) return stateR
-  const leases = stateR.data.leases
+  let leases = stateR.data.leases
   const now = clock()
+
+  // Prune stale sibling services before deciding whether they conflict.
+  for (const lease of [...leases]) {
+    if (lease.projectKey.owner !== options.user || lease.projectKey.name !== options.name ||
+      (lease.directory ?? directoryR.data.directory) !== directory ||
+      leaseKeyMatch(lease, options.user, options.name, options.serviceId)) continue
+    const aliveR = await devUnitAlive({ runner: options.runner, unit: lease.unit })
+    if (!aliveR.success) return aliveR
+    if (aliveR.data && now < lease.createdAt + lease.ttlMs && lease.state !== "stopping") continue
+    await devLeaseCleanup({ runner: options.runner, unit: lease.unit })
+    leases = leases.filter((entry) => entry !== lease)
+    const dropR = await options.tracking.write({ version: 1, leases })
+    if (!dropR.success) return dropR
+  }
 
   const sibling = leases.find(
     (lease) =>
