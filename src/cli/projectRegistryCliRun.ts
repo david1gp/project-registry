@@ -193,6 +193,11 @@ function recordValue(input: unknown): Record<string, unknown> | undefined {
   return input as Record<string, unknown>
 }
 
+function devResponseHasCheckout(data: unknown): boolean {
+  const record = recordValue(data)
+  return typeof record?.directory === "string" && typeof record.instance === "string"
+}
+
 function currentProjectLabelsParse(data: unknown): Result<Record<string, string>> {
   const op = "projectRegistryCliCurrentProjectLabelsParse"
   const response = recordValue(data)
@@ -426,7 +431,7 @@ async function commandRequest(
       return createResultError("projectRegistryCliRun", `Cannot resolve dev directory: ${command.directory ?? "."}`)
     }
     if (command.kind === "dev-up") {
-      return projectRegistryCliRequest(
+      const result = await projectRegistryCliRequest(
         socketPath,
         `/api/v1/users/${ownerPath}/dev`,
         {
@@ -441,13 +446,19 @@ async function commandRequest(
         },
         requestFetch,
       )
+      if (command.directory !== undefined && result.success && !devResponseHasCheckout(result.data))
+        return createResultError("projectRegistryCliRun", "project-registry daemon is outdated; update and restart it before using --dir")
+      return result
     }
-    return projectRegistryCliRequest(
+    const result = await projectRegistryCliRequest(
       socketPath,
       `/api/v1/users/${ownerPath}/dev/${encodeURIComponent(command.name)}?${new URLSearchParams({ directory, ...(command.all ? { all: "true" } : {}) })}`,
       { method: "DELETE" },
       requestFetch,
     )
+    if ((command.directory !== undefined || command.all) && result.success && !devResponseHasCheckout(result.data))
+      return createResultError("projectRegistryCliRun", "project-registry daemon is outdated; update and restart it before using --dir or --all")
+    return result
   }
 
   const docsOwnerR =

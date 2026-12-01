@@ -13,6 +13,8 @@ export type DevLeaseDownResult = {
   project: string
   owner: string
   stopped: true
+  directory: string
+  instance: string
 }
 
 export function devLeaseDownUseCase(options: {
@@ -107,5 +109,5 @@ async function downInternal(
     leases: leases.filter((lease) => !selected.includes(lease)),
   })
   if (!writeR.success) return writeR
-  return createResult({ project: options.name, owner: options.user, stopped: true })
+  return createResult({ project: options.name, owner: options.user, stopped: true, directory: selected[0]?.directory ?? "unknown", instance: selected[0]?.instance ?? "main" })
 }

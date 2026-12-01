@@ -53,7 +53,7 @@ describe("devLeaseDownUseCase", () => {
 
     expect(result).toEqual({
       success: true,
-      data: { project: "akademie", owner: "tim", stopped: true },
+      data: { project: "akademie", owner: "tim", stopped: true, directory: "unknown", instance: "main" },
     })
     expect(calls).toEqual([
       { command: "systemctl", args: ["stop", "dev-tim-akademie.service"], input: "" },

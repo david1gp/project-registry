@@ -173,7 +173,7 @@ describe("projectRegistryCliRun", () => {
       if (init?.method === "DELETE")
         return Response.json({
           success: true,
-          data: { project: "site", owner: "david", stopped: true },
+          data: { project: "site", owner: "david", stopped: true, directory: "/site", instance: "main" },
         })
       return Response.json({ success: true, data: { leases: [lease] } })
     }
@@ -212,6 +212,18 @@ describe("projectRegistryCliRun", () => {
       "PROJECT\tUSER\tSTATE\tPORT\tURL\tEXPIRES_AT\tINSTANCE\tDIR\nsite\tdavid\tactive\t4300\thttp://127.0.0.1:4300\texpires 2023-11-14T23:13:20.000Z\tmain\t-\n",
       "stopped david/site\n",
     ])
+  })
+
+  test("rejects old daemon responses for explicit checkout selections", async () => {
+    const errors: string[] = []
+    const options = {
+      environment: { USER: "david" },
+      stderr: (text: string) => errors.push(text),
+      requestFetch: async () => Response.json({ success: true, data: { project: "site", owner: "david", stopped: true } }),
+    }
+    expect(await projectRegistryCliRun(["dev", "up", "site", "--dir", "."], options)).toBe(1)
+    expect(await projectRegistryCliRun(["dev", "down", "site", "--all"], options)).toBe(1)
+    expect(errors.join("")).toContain("daemon is outdated")
   })
 
   test("shows checkout metadata and sends resolved override and default directories", async () => {
