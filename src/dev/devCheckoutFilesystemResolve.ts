@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process"
 import { constants } from "node:fs"
 import { lstat, open, realpath, stat } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
@@ -23,7 +24,21 @@ export async function devCheckoutFilesystemResolve(
   directory: string,
   uid: number,
   user: string,
+  accessCheck?: (path: string, user: string, directory: boolean) => Promise<boolean>,
 ): Promise<{ top: string; common: string } | null> {
+  const check =
+    accessCheck ??
+    (process.getuid?.() === 0
+      ? async (path: string, username: string, isDirectory: boolean) =>
+          new Promise<boolean>((resolveCheck) => {
+            execFile(
+              "/usr/sbin/runuser",
+              ["-u", username, "--", "/usr/bin/test", "-r", path, ...(isDirectory ? ["-a", "-x", path] : [])],
+              { env: { PATH: "/usr/bin:/bin" } },
+              (error) => resolveCheck(error === null),
+            )
+          })
+      : undefined)
   const groups = new Set<number>()
   if (uid !== 0) {
     const passwd = await smallFile("/etc/passwd", 1048576)
@@ -43,13 +58,14 @@ export async function devCheckoutFilesystemResolve(
   for (let path = topPath; ; path = dirname(path)) {
     const info = await stat(path)
     if (!info.isDirectory()) throw new Error("not a directory")
-    if (uid !== 0) {
+    if (check === undefined && uid !== 0) {
       const shift = info.uid === uid ? 6 : groups.has(info.gid) ? 3 : 0
       const bits = (info.mode >> shift) & 7
       if ((bits & 1) === 0 || (path === topPath && (bits & 4) === 0)) throw new Error("directory inaccessible")
     }
     if (dirname(path) === path) break
   }
+  if (check !== undefined && !(await check(topPath, user, true))) throw new Error("directory inaccessible")
   for (let top = topPath; ; top = dirname(top)) {
     const git = join(top, ".git")
     let info: Awaited<ReturnType<typeof lstat>> | undefined
@@ -59,7 +75,9 @@ export async function devCheckoutFilesystemResolve(
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
     }
     if (info !== undefined) {
-      if (uid !== 0) {
+      if (check !== undefined && (!(await check(top, user, true)) || !(await check(git, user, info.isDirectory()))))
+        throw new Error("checkout inaccessible")
+      if (check === undefined && uid !== 0) {
         const topInfo = await stat(top)
         const shift = topInfo.uid === uid ? 6 : groups.has(topInfo.gid) ? 3 : 0
         if (((topInfo.mode >> shift) & 5) !== 5) throw new Error("checkout inaccessible")
