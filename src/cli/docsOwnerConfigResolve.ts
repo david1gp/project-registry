@@ -1,5 +1,5 @@
 import { readFile, realpath } from "node:fs/promises"
-import { isAbsolute, join, resolve, sep } from "node:path"
+import { dirname, isAbsolute, join, resolve, sep } from "node:path"
 import * as a from "valibot"
 import { createResult, createResultError, type Result } from "#result"
 
@@ -17,6 +17,9 @@ const schema = a.object({
 type Options = {
   environment: Readonly<Record<string, string | undefined>>
   cwd: string
+  filePath?: string
+  configPath?: string
+  gitCommonDir?: (directory: string) => string | undefined
   read?: (path: string) => Promise<string>
   realpath?: (path: string) => Promise<string>
 }
@@ -25,8 +28,8 @@ export async function docsOwnerConfigResolve(options: Options): Promise<Result<s
   const op = "docsOwnerConfigResolve"
   const { environment, cwd } = options
   const configHome = environment.XDG_CONFIG_HOME || (environment.HOME ? join(environment.HOME, ".config") : undefined)
-  if (configHome === undefined) return createResult(undefined)
-  const configPath = join(configHome, "project-registry", "config.json")
+  const configPath = options.configPath ?? (configHome && join(configHome, "project-registry", "config.json"))
+  if (!configPath) return createResult(undefined)
   let text: string
   try {
     text = await (options.read ?? ((path) => readFile(path, "utf8")))(configPath)
@@ -58,21 +61,61 @@ export async function docsOwnerConfigResolve(options: Options): Promise<Result<s
       // Ignore stale or inaccessible PWD values.
     }
   }
-  let bestLength = -1
-  let owner: string | undefined
-  for (const rule of parsed.output.docs.rules) {
-    for (const path of rule.paths) {
-      if ((path === "~" || path.startsWith("~/")) && !environment.HOME) continue
-      const expanded =
-        path === "~" ? environment.HOME! : path.startsWith("~/") ? join(environment.HOME!, path.slice(2)) : path
-      if (!isAbsolute(expanded)) continue
-      const prefix = resolve(expanded)
-      if (prefix.length <= bestLength) continue
-      if (cwds.some((candidate) => candidate === prefix || candidate.startsWith(prefix === sep ? sep : prefix + sep))) {
-        bestLength = prefix.length
-        owner = rule.owner
+  const match = (candidates: string[]): string | undefined => {
+    let bestLength = -1
+    let owner: string | undefined
+    for (const rule of parsed.output.docs.rules) {
+      for (const path of rule.paths) {
+        if ((path === "~" || path.startsWith("~/")) && !environment.HOME) continue
+        const expanded =
+          path === "~" ? environment.HOME! : path.startsWith("~/") ? join(environment.HOME!, path.slice(2)) : path
+        if (!isAbsolute(expanded)) continue
+        const prefix = resolve(expanded)
+        if (prefix.length <= bestLength) continue
+        if (
+          candidates.some(
+            (candidate) => candidate === prefix || candidate.startsWith(prefix === sep ? sep : prefix + sep),
+          )
+        ) {
+          bestLength = prefix.length
+          owner = rule.owner
+        }
       }
     }
+    return owner
   }
-  return createResult(owner)
+  const fileDir = options.filePath ? dirname(resolve(cwd, options.filePath)) : undefined
+  if (fileDir) {
+    const candidates = [fileDir]
+    try {
+      candidates.push(resolve(await (options.realpath ?? realpath)(fileDir)))
+    } catch {
+      // Match the literal file directory when realpath is unavailable.
+    }
+    const owner = match(candidates)
+    if (owner !== undefined) return createResult(owner)
+  }
+  const cwdOwner = match(cwds)
+  if (cwdOwner !== undefined) return createResult(cwdOwner)
+  const gitCommonDir =
+    options.gitCommonDir ??
+    ((directory: string) => {
+      try {
+        const result = Bun.spawnSync(
+          ["git", "-C", directory, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+          { stdout: "pipe", stderr: "ignore" },
+        )
+        return result.exitCode === 0 ? result.stdout.toString().trim() : undefined
+      } catch {
+        return undefined
+      }
+    })
+  for (const directory of [fileDir, cwd]) {
+    if (!directory) continue
+    const commonDir = gitCommonDir(directory)
+    if (!commonDir || !isAbsolute(commonDir) || commonDir.split(sep).pop() !== ".git") continue
+    const owner = match([dirname(resolve(commonDir))])
+    if (owner !== undefined) return createResult(owner)
+  }
+  return createResult(undefined)
 }

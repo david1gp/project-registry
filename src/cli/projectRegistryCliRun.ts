@@ -444,10 +444,11 @@ async function commandRequest(
   }
 
   const docsOwnerR =
-    command.kind === "docs-local"
+    command.kind === "docs-local" && command.owner === undefined
       ? await docsOwnerConfigResolve({
           environment,
           cwd: cliOptions.docsCwd?.() ?? process.cwd(),
+          filePath: command.path,
           read: cliOptions.docsConfigRead,
           realpath: cliOptions.docsRealpath,
         })
