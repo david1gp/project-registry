@@ -33,6 +33,7 @@ export function projectCliServiceRows(project: ProjectCanonical): Record<string,
       spa: caddy?.spa,
       flushInterval: caddy?.flushInterval,
       units: service?.units ?? [],
+      ...(service?.systemdManager === undefined ? {} : { systemdManager: service.systemdManager }),
       labels: project.labels,
     }
   })

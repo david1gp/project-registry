@@ -60,6 +60,12 @@ describe("projectCliServiceRows", () => {
     expect(rows).toEqual([expect.objectContaining({ service: "worker", port: undefined, domains: [], disabled: true })])
   })
 
+  test("exposes a recorded systemd manager in the CLI row", () => {
+    const rows = projectCliServiceRows(project([{ id: "worker", units: ["w.service"], ownership: "registry", caddy: null, systemdManager: "david" }]))
+    expect(rows[0]?.systemdManager).toBe("david")
+    expect(projectCliServiceRows(project([]))[0]).not.toHaveProperty("systemdManager")
+  })
+
   test("emits a single service-less row for a project without services", () => {
     const rows = projectCliServiceRows(project([]))
 
