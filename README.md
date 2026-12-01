@@ -54,7 +54,7 @@ default. An invalid implicit cwd falls back to the registered main checkout
 `INSTANCE`; the server receives `PROJECT_REGISTRY_DEV_INSTANCE` (`main` or
 `wt<hash8>`, where hash8 is the first eight hex characters of the SHA-256 of
 the checkout realpath), useful for separating data. The per-user live lease limit is set by
-`PROJECT_REGISTRY_DEV_MAX_LEASES_PER_USER` on the daemon (default 8).
+`PROJECT_REGISTRY_DEV_MAX_LEASES_PER_USER` on the daemon (default 8). While a server starts, `dev ls` shows its `starting` state; another `dev up` or `dev down` for that checkout asks you to retry. Abandoned starts are cleaned up after the health-check timeout.
 
 Run `project-registry dev down <project>` from the same checkout (or use `--dir`)
 to stop it; `--all` stops all your leases for that project. If the selected

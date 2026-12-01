@@ -3741,8 +3741,12 @@ describe("dev servers API enabled lifecycle (D2)", () => {
       }
       if (command === "systemctl" && args[0] === "show")
         return createResult({ exitCode: 0, stdout: "/test/unit\n", stderr: "" })
-      if (command === "systemctl" && args[0] === "is-active" && calls.some((call) => call.command === "systemd-run"))
-        return createResult({ exitCode: 0, stdout: "active\n", stderr: "" })
+      if (command === "systemctl" && args[0] === "is-active" && calls.some((call) => call.command === "systemd-run")) {
+        const stopped = calls.some(
+          (call) => call.command === "systemctl" && call.args[0] === "stop" && call.args[1] === args[1],
+        )
+        return createResult({ exitCode: stopped ? 3 : 0, stdout: stopped ? "inactive\n" : "active\n", stderr: "" })
+      }
       const behavior = options.runnerBehavior ?? (() => ({ exitCode: 0, stdout: "", stderr: "" }))
       return createResult(behavior({ command, args, input }))
     }

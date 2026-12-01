@@ -52,7 +52,7 @@ function runnerCreate(calls: RunnerCall[], aliveUnits: readonly string[]): DevPr
 }
 
 describe("devLeaseReconcile", () => {
-  test("default reconciliation keeps unexpired live leases and activates a live starting lease", async () => {
+  test("reconciliation preserves a starting reservation until its deadline", async () => {
     const calls: RunnerCall[] = []
     const tracking = trackingCreate([
       leaseCreate({ name: "old", createdAt: 4_500, lastSeenAt: 0, ttlMs: 1000 }),
@@ -63,8 +63,8 @@ describe("devLeaseReconcile", () => {
       runner: runnerCreate(calls, ["dev-tim-old.service", "dev-tim-starting.service"]),
       clock: () => 5000,
     })
-    expect(result).toEqual({ success: true, data: { changed: true, removed: 0, activated: 1, swept: 0 } })
-    expect(tracking.state.leases.map((lease) => lease.state)).toEqual(["active", "active"])
+    expect(result).toEqual({ success: true, data: { changed: false, removed: 0, activated: 0, swept: 0 } })
+    expect(tracking.state.leases.map((lease) => lease.state)).toEqual(["active", "starting"])
     expect(calls.some((call) => call.args[0] === "stop")).toBe(false)
   })
 
@@ -138,16 +138,13 @@ describe("devLeaseReconcile", () => {
     expect(calls).toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-akademie.service"] })
   })
 
-  test("activates a live starting lease left behind by a crashed up", async () => {
-    const tracking = trackingCreate([leaseCreate({ name: "akademie", state: "starting", lastSeenAt: 5_000 })])
-    const result = await devLeaseReconcile({
-      tracking,
-      runner: runnerCreate([], ["dev-tim-akademie.service"]),
-      clock: () => 6_000,
-    })
-
-    expect(result).toEqual({ success: true, data: { changed: true, removed: 0, activated: 1, swept: 0 } })
-    expect(tracking.state.leases[0]).toMatchObject({ state: "active", lastSeenAt: 6_000 })
+  test("removes an abandoned starting lease after its deadline", async () => {
+    const calls: RunnerCall[] = []
+    const tracking = trackingCreate([leaseCreate({ name: "akademie", state: "starting", startingDeadline: 6_000 })])
+    const result = await devLeaseReconcile({ tracking, runner: runnerCreate(calls, []), clock: () => 6_000 })
+    expect(result).toEqual({ success: true, data: { changed: true, removed: 1, activated: 0, swept: 0 } })
+    expect(tracking.state.leases).toEqual([])
+    expect(calls).toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-akademie.service"] })
   })
 
   test("finishes a leftover stopping lease by stopping and dropping it", async () => {

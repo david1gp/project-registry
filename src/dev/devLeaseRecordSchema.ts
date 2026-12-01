@@ -19,6 +19,7 @@ export const devLeaseRecordSchema = a.object({
   port: a.pipe(a.number(), a.integer(), a.minValue(1), a.maxValue(65535)),
   unit: nonBlankTextSchema,
   state: devLeaseStateSchema,
+  startingDeadline: a.optional(a.pipe(a.number(), a.integer(), a.minValue(0))),
   ttlMs: a.pipe(a.number(), a.integer(), a.minValue(1)),
   lastSeenAt: a.pipe(a.number(), a.integer(), a.minValue(0)),
   createdAt: a.pipe(a.number(), a.integer(), a.minValue(0)),

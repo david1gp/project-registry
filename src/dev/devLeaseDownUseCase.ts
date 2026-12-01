@@ -117,6 +117,13 @@ async function downInternal(
     )
   }
   const selected = options.all ? candidates : [matching ?? candidates[0]!]
+  const starting = selected.find((lease) => lease.state === "starting")
+  if (starting !== undefined)
+    return createResultErrorCode(
+      op,
+      `dev unit ${starting.unit} is starting; retry dev down shortly`,
+      "projects.conflict",
+    )
   // Best-effort cleanup (stop + reset-failed): `dev down` in automation
   // finally-blocks must not leave the unit behind because it is stuck. A
   // surviving process keeps its loopback port bound, so the next `up` fails

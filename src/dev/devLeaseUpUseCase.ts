@@ -97,24 +97,26 @@ async function healthWait(options: {
   clock: () => number
   wait: (ms: number) => Promise<void>
   port: number
-  timeoutMs: number
+  deadline: number
   intervalMs: number
   runner: DevProcessRunner
   unit: string
 }): PromiseResult<void> {
   const op = "devLeaseUp"
-  const startedAt = options.clock()
   for (;;) {
     const alive = await devUnitAlive({ runner: options.runner, unit: options.unit })
     if (!alive.success) return alive
     if (!alive.data) return createResultErrorCode(op, `dev unit ${options.unit} is not active`, "caddy.unavailable")
+    const remaining = options.deadline - options.clock()
+    if (remaining <= 0) return createResultErrorCode(op, "dev server health check timed out", "caddy.unavailable")
     try {
-      const response = await options.fetch(`http://127.0.0.1:${options.port}/`)
+      const signal = AbortSignal.timeout(Math.max(1, Math.ceil(remaining)))
+      const response = await options.fetch(`http://127.0.0.1:${options.port}/`, { signal })
       try {
         await response.arrayBuffer()
       } catch {
-        // Any HTTP response proves the loopback server is up; an unreadable
-        // body must not fail the health wait.
+        if (signal.aborted) throw new Error("health check timed out")
+        // An unreadable body still proves the server is up.
       }
       let group: Awaited<ReturnType<DevProcessRunner>>
       try {
@@ -146,10 +148,10 @@ async function healthWait(options: {
         return createResultErrorCode(op, `dev unit ${options.unit} is not active`, "caddy.unavailable")
       return createResult(undefined)
     } catch {
-      if (options.clock() - startedAt >= options.timeoutMs) {
+      if (options.clock() >= options.deadline) {
         return createResultErrorCode(op, "dev server health check timed out", "caddy.unavailable")
       }
-      await options.wait(options.intervalMs)
+      await options.wait(Math.min(options.intervalMs, Math.max(0, options.deadline - options.clock())))
     }
   }
 }
@@ -159,7 +161,7 @@ export function devLeaseUpUseCase(options: DevLeaseUpUseCaseOptions): PromiseRes
   if (typeof options !== "object" || options === null) {
     return Promise.resolve(createResultError(op, "dev up options are required"))
   }
-  return devLeaseExclusive(() => upInternal(options, op))
+  return upInternal(options, op)
 }
 
 async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): PromiseResult<DevLeaseRecord> {
@@ -180,185 +182,233 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
   const pathValue = options.pathValue ?? process.env.PATH ?? ""
   if (pathValue.trim() === "") return createResultError(op, "dev PATH is not configured")
 
-  const roots: readonly DevRoot[] =
-    options.roots ?? (options.projectsRoot === undefined ? [] : [{ path: options.projectsRoot }])
-  let userR: Awaited<ReturnType<DevLeaseUpUseCaseOptions["userResolve"]>>
-  try {
-    userR = await options.userResolve(options.user)
-  } catch {
-    return createResultError(op, "dev user resolution is unavailable")
-  }
-  if (!userR.success) return userR
-  const directoryR = await devCheckoutRootResolve({
-    roots,
-    user: options.user,
-    project: options.name,
-    uid: userR.data.uid,
-    ...(options.rootPath === undefined ? {} : { rootPath: options.rootPath }),
-    ...(options.directory === undefined ? {} : { directory: options.directory }),
-    ...(options.directoryExplicit === undefined ? {} : { directoryExplicit: options.directoryExplicit }),
-    ...(options.commandFilesystem === undefined ? {} : { filesystem: options.commandFilesystem }),
-  })
-  if (!directoryR.success) return directoryR
-  const directory = directoryR.data.checkout
-  const instance =
-    directory === directoryR.data.directory
-      ? "main"
-      : `wt${createHash("sha256").update(directory).digest("hex").slice(0, 8)}`
+  const reserved = await devLeaseExclusive(
+    async (): PromiseResult<
+      { lease: DevLeaseRecord; uid: number; command: string; args: readonly string[] } | { existing: DevLeaseRecord }
+    > => {
+      const roots: readonly DevRoot[] =
+        options.roots ?? (options.projectsRoot === undefined ? [] : [{ path: options.projectsRoot }])
+      let userR: Awaited<ReturnType<DevLeaseUpUseCaseOptions["userResolve"]>>
+      try {
+        userR = await options.userResolve(options.user)
+      } catch {
+        return createResultError(op, "dev user resolution is unavailable")
+      }
+      if (!userR.success) return userR
+      const directoryR = await devCheckoutRootResolve({
+        roots,
+        user: options.user,
+        project: options.name,
+        uid: userR.data.uid,
+        ...(options.rootPath === undefined ? {} : { rootPath: options.rootPath }),
+        ...(options.directory === undefined ? {} : { directory: options.directory }),
+        ...(options.directoryExplicit === undefined ? {} : { directoryExplicit: options.directoryExplicit }),
+        ...(options.commandFilesystem === undefined ? {} : { filesystem: options.commandFilesystem }),
+      })
+      if (!directoryR.success) return directoryR
+      const directory = directoryR.data.checkout
+      const instance =
+        directory === directoryR.data.directory
+          ? "main"
+          : `wt${createHash("sha256").update(directory).digest("hex").slice(0, 8)}`
 
-  const stateR = await options.tracking.read()
-  if (!stateR.success) return stateR
-  let leases = stateR.data.leases
-  const now = clock()
+      const stateR = await options.tracking.read()
+      if (!stateR.success) return stateR
+      let leases = stateR.data.leases
+      const now = clock()
 
-  // Prune stale sibling services before deciding whether they conflict.
-  for (const lease of [...leases]) {
-    if (
-      lease.projectKey.owner !== options.user ||
-      lease.projectKey.name !== options.name ||
-      (lease.directory ?? directoryR.data.directory) !== directory ||
-      leaseKeyMatch(lease, options.user, options.name, options.serviceId)
-    )
-      continue
-    const aliveR = await devUnitAlive({ runner: options.runner, unit: lease.unit })
-    if (!aliveR.success) return aliveR
-    if (aliveR.data && now < lease.createdAt + lease.ttlMs && lease.state !== "stopping") continue
-    await devLeaseCleanup({ runner: options.runner, unit: lease.unit })
-    const stopped = await devUnitAlive({ runner: options.runner, unit: lease.unit })
-    if (!stopped.success || stopped.data)
-      return createResultErrorCode(op, `dev sibling unit ${lease.unit} could not be stopped`, "projects.conflict")
-    leases = leases.filter((entry) => entry !== lease)
-    const dropR = await options.tracking.write({ version: 1, leases })
-    if (!dropR.success) return dropR
-  }
+      // Prune stale sibling services before deciding whether they conflict.
+      for (const lease of [...leases]) {
+        if (
+          lease.projectKey.owner !== options.user ||
+          lease.projectKey.name !== options.name ||
+          (lease.directory ?? directoryR.data.directory) !== directory ||
+          leaseKeyMatch(lease, options.user, options.name, options.serviceId)
+        )
+          continue
+        const aliveR = await devUnitAlive({ runner: options.runner, unit: lease.unit })
+        if (!aliveR.success) return aliveR
+        if (
+          (lease.state === "starting" &&
+            now < (lease.startingDeadline ?? lease.createdAt + devLeaseDefaultHealthTimeoutMs)) ||
+          (aliveR.data && now < lease.createdAt + lease.ttlMs && lease.state === "active")
+        )
+          continue
+        await devLeaseCleanup({ runner: options.runner, unit: lease.unit })
+        const stopped = await devUnitAlive({ runner: options.runner, unit: lease.unit })
+        if (!stopped.success || stopped.data)
+          return createResultErrorCode(op, `dev sibling unit ${lease.unit} could not be stopped`, "projects.conflict")
+        leases = leases.filter((entry) => entry !== lease)
+        const dropR = await options.tracking.write({ version: 1, leases })
+        if (!dropR.success) return dropR
+      }
 
-  const sibling = leases.find(
-    (lease) =>
-      lease.projectKey.owner === options.user &&
-      lease.projectKey.name === options.name &&
-      (lease.directory ?? directoryR.data.directory) === directory &&
-      !leaseKeyMatch(lease, options.user, options.name, options.serviceId),
+      const sibling = leases.find(
+        (lease) =>
+          lease.projectKey.owner === options.user &&
+          lease.projectKey.name === options.name &&
+          (lease.directory ?? directoryR.data.directory) === directory &&
+          !leaseKeyMatch(lease, options.user, options.name, options.serviceId),
+      )
+      if (sibling !== undefined) {
+        // One lease per project: a second service needs `dev down` first.
+        return createResultErrorCode(
+          op,
+          `dev project ${options.user}/${options.name} already runs ${sibling.serviceId === undefined ? "without a service" : `service ${sibling.serviceId}`}; run dev down first`,
+          "projects.conflict",
+        )
+      }
+      const existing = leases.find(
+        (lease) =>
+          leaseKeyMatch(lease, options.user, options.name, options.serviceId) &&
+          (lease.directory ?? directoryR.data.directory) === directory,
+      )
+      const collision = leases.find(
+        (lease) =>
+          lease.projectKey.owner === options.user &&
+          lease.projectKey.name === options.name &&
+          (lease.instance ?? "main") === instance &&
+          lease.directory !== undefined &&
+          lease.directory !== directory,
+      )
+      if (collision !== undefined)
+        return createResultErrorCode(
+          op,
+          `dev instance ${instance} is already in use by ${collision.directory}; run dev down first`,
+          "projects.conflict",
+        )
+      let base = leases
+      if (existing !== undefined) {
+        if (
+          existing.state === "starting" &&
+          now < (existing.startingDeadline ?? existing.createdAt + devLeaseDefaultHealthTimeoutMs)
+        )
+          return createResultErrorCode(op, `dev unit ${existing.unit} is starting`, "projects.conflict")
+        const aliveR = await devUnitAlive({ runner: options.runner, unit: existing.unit })
+        if (!aliveR.success) return aliveR
+        if (existing.state === "active" && aliveR.data && now < existing.createdAt + existing.ttlMs) {
+          // Hard expiry: a re-run on a live unexpired lease changes nothing, not
+          // even lastSeenAt, so the lease keeps its original createdAt + ttlMs.
+          return createResult({ existing })
+        }
+        // A dead unit or a live lease already past its hard expiry is cleaned up
+        // and replaced with a fresh lease below instead of being returned: the
+        // reaper would drop an expired lease on its next tick anyway.
+        await devLeaseCleanup({ runner: options.runner, unit: existing.unit })
+        const stopped = await devUnitAlive({ runner: options.runner, unit: existing.unit })
+        if (!stopped.success || stopped.data)
+          return createResultErrorCode(op, `dev unit ${existing.unit} could not be stopped`, "projects.conflict")
+        base = leases.filter((lease) => lease !== existing)
+        const dropR = await options.tracking.write({ version: 1, leases: base })
+        if (!dropR.success) return dropR
+      }
+
+      const maxLeases = options.maxLeasesPerUser ?? Number(process.env.PROJECT_REGISTRY_DEV_MAX_LEASES_PER_USER ?? 8)
+      if (!Number.isSafeInteger(maxLeases) || maxLeases < 1) return createResultError(op, "dev lease limit is invalid")
+      let liveCount = 0
+      for (const lease of base.filter(
+        (entry) =>
+          entry.projectKey.owner === options.user &&
+          (entry.state === "starting" || now < entry.createdAt + entry.ttlMs),
+      )) {
+        if (
+          lease.state === "starting" &&
+          now < (lease.startingDeadline ?? lease.createdAt + devLeaseDefaultHealthTimeoutMs)
+        ) {
+          liveCount++
+          continue
+        }
+        const aliveR = await devUnitAlive({ runner: options.runner, unit: lease.unit })
+        if (!aliveR.success) return aliveR
+        if (aliveR.data) liveCount++
+      }
+      if (liveCount >= maxLeases)
+        return createResultErrorCode(
+          op,
+          `dev lease limit ${maxLeases} reached; run dev down first`,
+          "projects.conflict",
+        )
+
+      const rowCommand = rowDevCommandFind(options.projects, options.user, options.name, options.serviceId)
+      if (rowCommand.kind === "service-missing") {
+        return createResultErrorCode(
+          op,
+          `service ${options.serviceId} is not registered for ${options.user}/${options.name}`,
+          "dev.not-found",
+        )
+      }
+      const socketsR = await devListeningSockets(options.runner)
+      if (!socketsR.success) return socketsR
+      const portR = devPortAllocate(
+        options.projects,
+        base,
+        options.portRange,
+        socketsR.data.map((socket) => socket.port),
+      )
+      if (!portR.success) return portR
+      const commandR = await devCommandResolve({
+        directory,
+        projectsRoot: directory === directoryR.data.directory ? directoryR.data.root : directory,
+        ...(options.commandFilesystem === undefined ? {} : { filesystem: options.commandFilesystem }),
+        ...(options.command === undefined ? {} : { override: options.command }),
+        ...(rowCommand.kind === "command" ? { rowCommand: rowCommand.command } : {}),
+        port: portR.data,
+        host: devLeaseLoopbackHost,
+        project: `${options.user}/${options.name}`,
+      })
+      if (!commandR.success) return commandR
+      const unitR = devUnitName({
+        user: options.user,
+        project: options.name,
+        ...(options.serviceId === undefined ? {} : { serviceId: options.serviceId }),
+        instance,
+      })
+      if (!unitR.success) return unitR
+      if (base.some((entry) => entry.unit === unitR.data)) {
+        return createResultErrorCode(
+          op,
+          `dev unit ${unitR.data} is already in use; run dev down first`,
+          "projects.conflict",
+        )
+      }
+
+      const lease: DevLeaseRecord = {
+        projectKey: { owner: options.user, name: options.name },
+        ...(options.serviceId === undefined ? {} : { serviceId: options.serviceId }),
+        user: options.user,
+        directory,
+        instance,
+        port: portR.data,
+        unit: unitR.data,
+        state: "starting",
+        startingDeadline: now + healthTimeoutMs,
+        ttlMs,
+        lastSeenAt: now,
+        createdAt: now,
+      }
+      const startingR = await options.tracking.write({ version: 1, leases: [...base, lease] })
+      if (!startingR.success) return startingR
+
+      return createResult({ lease, uid: userR.data.uid, command: commandR.data.command, args: commandR.data.args })
+    },
   )
-  if (sibling !== undefined) {
-    // One lease per project: a second service needs `dev down` first.
-    return createResultErrorCode(
-      op,
-      `dev project ${options.user}/${options.name} already runs ${sibling.serviceId === undefined ? "without a service" : `service ${sibling.serviceId}`}; run dev down first`,
-      "projects.conflict",
-    )
-  }
-  const existing = leases.find(
-    (lease) =>
-      leaseKeyMatch(lease, options.user, options.name, options.serviceId) &&
-      (lease.directory ?? directoryR.data.directory) === directory,
-  )
-  const collision = leases.find(
-    (lease) =>
-      lease.projectKey.owner === options.user &&
-      lease.projectKey.name === options.name &&
-      (lease.instance ?? "main") === instance &&
-      lease.directory !== undefined &&
-      lease.directory !== directory,
-  )
-  if (collision !== undefined)
-    return createResultErrorCode(
-      op,
-      `dev instance ${instance} is already in use by ${collision.directory}; run dev down first`,
-      "projects.conflict",
-    )
-  let base = leases
-  if (existing !== undefined) {
-    const aliveR = await devUnitAlive({ runner: options.runner, unit: existing.unit })
-    if (!aliveR.success) return aliveR
-    if (aliveR.data && now < existing.createdAt + existing.ttlMs) {
-      // Hard expiry: a re-run on a live unexpired lease changes nothing, not
-      // even lastSeenAt, so the lease keeps its original createdAt + ttlMs.
-      return createResult(existing)
-    }
-    // A dead unit or a live lease already past its hard expiry is cleaned up
-    // and replaced with a fresh lease below instead of being returned: the
-    // reaper would drop an expired lease on its next tick anyway.
-    await devLeaseCleanup({ runner: options.runner, unit: existing.unit })
-    base = leases.filter((lease) => lease !== existing)
-    const dropR = await options.tracking.write({ version: 1, leases: base })
-    if (!dropR.success) return dropR
-  }
-
-  const maxLeases = options.maxLeasesPerUser ?? Number(process.env.PROJECT_REGISTRY_DEV_MAX_LEASES_PER_USER ?? 8)
-  if (!Number.isSafeInteger(maxLeases) || maxLeases < 1) return createResultError(op, "dev lease limit is invalid")
-  let liveCount = 0
-  for (const lease of base.filter(
-    (entry) => entry.projectKey.owner === options.user && now < entry.createdAt + entry.ttlMs,
-  )) {
-    const aliveR = await devUnitAlive({ runner: options.runner, unit: lease.unit })
-    if (!aliveR.success) return aliveR
-    if (aliveR.data) liveCount++
-  }
-  if (liveCount >= maxLeases)
-    return createResultErrorCode(op, `dev lease limit ${maxLeases} reached; run dev down first`, "projects.conflict")
-
-  const rowCommand = rowDevCommandFind(options.projects, options.user, options.name, options.serviceId)
-  if (rowCommand.kind === "service-missing") {
-    return createResultErrorCode(
-      op,
-      `service ${options.serviceId} is not registered for ${options.user}/${options.name}`,
-      "dev.not-found",
-    )
-  }
-  const socketsR = await devListeningSockets(options.runner)
-  if (!socketsR.success) return socketsR
-  const portR = devPortAllocate(
-    options.projects,
-    base,
-    options.portRange,
-    socketsR.data.map((socket) => socket.port),
-  )
-  if (!portR.success) return portR
-  const commandR = await devCommandResolve({
-    directory,
-    projectsRoot: directory === directoryR.data.directory ? directoryR.data.root : directory,
-    ...(options.commandFilesystem === undefined ? {} : { filesystem: options.commandFilesystem }),
-    ...(options.command === undefined ? {} : { override: options.command }),
-    ...(rowCommand.kind === "command" ? { rowCommand: rowCommand.command } : {}),
-    port: portR.data,
-    host: devLeaseLoopbackHost,
-    project: `${options.user}/${options.name}`,
-  })
-  if (!commandR.success) return commandR
-  const unitR = devUnitName({
-    user: options.user,
-    project: options.name,
-    ...(options.serviceId === undefined ? {} : { serviceId: options.serviceId }),
-    instance,
-  })
-  if (!unitR.success) return unitR
-  if (base.some((entry) => entry.unit === unitR.data)) {
-    return createResultErrorCode(
-      op,
-      `dev unit ${unitR.data} is already in use; run dev down first`,
-      "projects.conflict",
-    )
-  }
-
-  const lease: DevLeaseRecord = {
-    projectKey: { owner: options.user, name: options.name },
-    ...(options.serviceId === undefined ? {} : { serviceId: options.serviceId }),
-    user: options.user,
-    directory,
-    instance,
-    port: portR.data,
-    unit: unitR.data,
-    state: "starting",
-    ttlMs,
-    lastSeenAt: now,
-    createdAt: now,
-  }
-  const startingR = await options.tracking.write({ version: 1, leases: [...base, lease] })
-  if (!startingR.success) return startingR
-
+  if (!reserved.success) return reserved
+  if ("existing" in reserved.data) return createResult(reserved.data.existing)
+  const { lease, uid, command, args } = reserved.data
   async function cleanup(): Promise<void> {
-    await devLeaseCleanup({ runner: options.runner, unit: lease.unit })
-    await options.tracking.write({ version: 1, leases: base })
+    await devLeaseExclusive(async () => {
+      const state = await options.tracking.read()
+      if (!state.success) return
+      const current = state.data.leases.find((entry) => entry.unit === lease.unit)
+      if (current !== undefined && (current.createdAt !== lease.createdAt || current.state !== "starting")) return
+      await devLeaseCleanup({ runner: options.runner, unit: lease.unit })
+      const alive = await devUnitAlive({ runner: options.runner, unit: lease.unit })
+      if (current !== undefined && alive.success && !alive.data)
+        await options.tracking.write({
+          version: 1,
+          leases: state.data.leases.filter((entry) => entry.unit !== lease.unit),
+        })
+    })
   }
 
   const startR = await devUnitStart({
@@ -366,13 +416,13 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
     spec: {
       unit: lease.unit,
       user: options.user,
-      uid: userR.data.uid,
-      workingDirectory: directory,
-      instance,
+      uid,
+      workingDirectory: lease.directory!,
+      instance: lease.instance!,
       port: lease.port,
       pathValue,
-      command: commandR.data.command,
-      args: commandR.data.args,
+      command,
+      args,
     },
   })
   if (!startR.success) {
@@ -384,7 +434,7 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
     clock,
     wait,
     port: lease.port,
-    timeoutMs: healthTimeoutMs,
+    deadline: lease.startingDeadline!,
     intervalMs: healthIntervalMs,
     runner: options.runner,
     unit: lease.unit,
@@ -393,8 +443,22 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
     await cleanup()
     return healthR
   }
-  const active: DevLeaseRecord = { ...lease, state: "active", lastSeenAt: clock() }
-  const activeR = await options.tracking.write({ version: 1, leases: [...base, active] })
+  const { startingDeadline: _startingDeadline, ...leaseWithoutDeadline } = lease
+  const active: DevLeaseRecord = { ...leaseWithoutDeadline, state: "active", lastSeenAt: clock() }
+  const activeR = await devLeaseExclusive(async () => {
+    const state = await options.tracking.read()
+    if (!state.success) return state
+    if (
+      !state.data.leases.some(
+        (entry) => entry.unit === lease.unit && entry.createdAt === lease.createdAt && entry.state === "starting",
+      )
+    )
+      return createResultErrorCode(op, `dev unit ${lease.unit} reservation was removed`, "projects.conflict")
+    return options.tracking.write({
+      version: 1,
+      leases: state.data.leases.map((entry) => (entry.unit === lease.unit ? active : entry)),
+    })
+  })
   if (!activeR.success) {
     await cleanup()
     return activeR

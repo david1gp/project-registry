@@ -2,6 +2,7 @@ import { createResult, createResultError, type PromiseResult } from "#result"
 import type { DevLeaseTracking } from "./DevLeaseTracking.js"
 import type { DevProcessRunner } from "./DevProcessRunner.js"
 import { devLeaseCleanup } from "./devLeaseCleanup.js"
+import { devLeaseDefaultHealthTimeoutMs } from "./devLeaseUpUseCase.js"
 import { devLeaseExclusive } from "./devLeaseExclusive.js"
 import { devUnitAlive } from "./devUnitAlive.js"
 import { devUnitList } from "./devUnitList.js"
@@ -18,11 +19,11 @@ export type DevLeaseReconcileResult = {
  * Single reaper + startup-reconcile tick. Localhost-only: leases have no
  * hostname, no Caddy route, and no access log, so there is no activity
  * signal and no Caddy regenerate. For every tracked lease in order: a
- * `stopping` leftover or a dead unit is stopped (best-effort) and dropped;
- * an alive lease at or past its hard expiry (`createdAt + ttlMs`) is
- * stopped and dropped when expiry is enabled (the default); an alive
- * non-active lease is marked active. Active, alive, unexpired leases are
- * kept untouched.
+ * `starting` reservation is preserved until its health deadline and then
+ * stopped and removed only if inactive. A `stopping` leftover or a dead
+ * unit is stopped (best-effort) and dropped; an alive lease at or past its
+ * hard expiry is stopped and dropped when expiry is enabled (the default).
+ * Active, alive, unexpired leases are kept untouched.
  *
  * Expiry is hard: idempotent `up` re-runs never move `createdAt`, so
  * `lastSeenAt` never affects expiry. Persists only when something changed
@@ -73,6 +74,17 @@ async function reconcileInternal(
   let removed = 0
   let activated = 0
   for (const lease of leases) {
+    if (lease.state === "starting") {
+      if (now < (lease.startingDeadline ?? lease.createdAt + devLeaseDefaultHealthTimeoutMs)) {
+        kept.push(lease)
+      } else {
+        await devLeaseCleanup({ runner: options.runner, unit: lease.unit })
+        const alive = await devUnitAlive({ runner: options.runner, unit: lease.unit })
+        if (!alive.success || alive.data) kept.push(lease)
+        else removed += 1
+      }
+      continue
+    }
     if (lease.state === "stopping") {
       await devLeaseCleanup({ runner: options.runner, unit: lease.unit })
       removed += 1

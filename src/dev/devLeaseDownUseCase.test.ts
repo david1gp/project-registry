@@ -38,6 +38,24 @@ function leaseCreate(): DevLeaseRecord {
 }
 
 describe("devLeaseDownUseCase", () => {
+  test("does not remove a reservation while its unit is starting", async () => {
+    const lease = { ...leaseCreate(), state: "starting" as const }
+    const tracking = trackingCreate([lease])
+    const calls: RunnerCall[] = []
+    const result = await devLeaseDownUseCase({
+      user: "tim",
+      name: "akademie",
+      tracking,
+      runner: async (command, args, input) => {
+        calls.push({ command, args, input })
+        return createResult({ exitCode: 0, stdout: "", stderr: "" })
+      },
+    })
+    expect(result.success).toBe(false)
+    if (!result.success) expect(result.errorMessage).toContain("starting")
+    expect(calls).toEqual([])
+    expect(tracking.state.leases).toEqual([lease])
+  })
   test("stops the unit, deletes the lease, and reports the stop", async () => {
     const calls: RunnerCall[] = []
     const tracking = trackingCreate([leaseCreate()])

@@ -34,23 +34,34 @@ function runnerCreate(
     stderr: "",
   }),
 ): DevProcessRunner {
+  const stopped = new Set<string>()
   return async (command, args, input) => {
+    if (command === "systemctl" && args[0] === "stop") stopped.add(args[1]!)
+    if (command === "systemd-run") {
+      const unit = args.find((arg) => arg.startsWith("--unit="))?.slice(7)
+      if (unit) stopped.delete(unit.endsWith(".service") ? unit : `${unit}.service`)
+    }
     calls.push({ command, args, input })
     if (command === "ss") {
-      const start = calls.filter((call) => call.command === "systemd-run").at(-1)
-      const port = start?.args
-        .find((arg) => arg.startsWith("--setenv=PORT="))
-        ?.split("=")
-        .at(-1)
+      const ports = calls
+        .filter((call) => call.command === "systemd-run")
+        .map((call) =>
+          call.args
+            .find((arg) => arg.startsWith("--setenv=PORT="))
+            ?.split("=")
+            .at(-1),
+        )
+        .filter(Boolean)
       return createResult({
         exitCode: 0,
-        stdout: port ? `LISTEN 0 128 127.0.0.1:${port} 0.0.0.0:* cgroup:/test/unit\n` : "",
+        stdout: ports.map((port) => `LISTEN 0 128 127.0.0.1:${port} 0.0.0.0:* cgroup:/test/unit\n`).join(""),
         stderr: "",
       })
     }
     if (command === "systemctl" && args[0] === "show")
       return createResult({ exitCode: 0, stdout: "/test/unit\n", stderr: "" })
     if (command === "systemctl" && args[0] === "is-active") {
+      if (stopped.has(args[1]!)) return createResult({ exitCode: 3, stdout: "inactive\n", stderr: "" })
       if (calls.some((call) => call.command === "systemd-run"))
         return createResult({ exitCode: 0, stdout: "active\n", stderr: "" })
       const result = behavior({ command, args, input })
@@ -152,6 +163,69 @@ function leaseCreate(overrides: Partial<DevLeaseRecord> = {}): DevLeaseRecord {
 }
 
 describe("devLeaseUpUseCase", () => {
+  test("does not hold the reservation lock during health checks and rejects a duplicate start", async () => {
+    const harness = harnessCreate()
+    let release!: () => void
+    let entered!: () => void
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const ready = new Promise<void>((resolve) => {
+      entered = resolve
+    })
+    const first = devLeaseUpUseCase(
+      harness.options({
+        fetch: async () => {
+          entered()
+          await blocked
+          return new Response("ok")
+        },
+      }),
+    )
+    await ready
+    const duplicate = await devLeaseUpUseCase(harness.options())
+    expect(duplicate.success).toBe(false)
+    if (!duplicate.success) expect(duplicate.errorMessage).toContain("starting")
+    const other = await devLeaseUpUseCase(harness.options({ name: "other" }))
+    expect(other.success).toBe(true)
+    release()
+    const result = await first
+    expect(result.success).toBe(true)
+    expect(harness.tracking.state.leases).toHaveLength(2)
+    expect(new Set(harness.tracking.state.leases.map((lease) => lease.port)).size).toBe(2)
+  })
+
+  test("keeps an expired sibling when its unit cannot be stopped", async () => {
+    const sibling = leaseCreate({ serviceId: "api", unit: "dev-tim-akademie--api.service", createdAt: 0 })
+    const harness = harnessCreate({ leases: [sibling] })
+    const runner: DevProcessRunner = async (command, args) =>
+      createResult({
+        exitCode: command === "systemctl" && args[0] === "stop" ? 1 : 0,
+        stdout: command === "systemctl" && args[0] === "is-active" ? "active\n" : "",
+        stderr: "",
+      })
+    const result = await devLeaseUpUseCase(harness.options({ runner }))
+    expect(result.success).toBe(false)
+    if (!result.success) expect(result.errorMessage).toContain(sibling.unit)
+    expect(harness.tracking.state.leases).toEqual([sibling])
+  })
+
+  test("aborts an unresponsive health request at its deadline", async () => {
+    const harness = harnessCreate()
+    const result = await devLeaseUpUseCase(
+      harness.options({
+        clock: Date.now,
+        healthTimeoutMs: 30,
+        fetch: async (_input, init) =>
+          new Promise((_resolve, reject) =>
+            init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+          ),
+      }),
+    )
+    expect(result.success).toBe(false)
+    if (!result.success) expect(result.errorMessage).toContain("timed out")
+    expect(harness.tracking.state.leases).toEqual([])
+  })
   test("drops an expired sibling service before checking conflicts", async () => {
     const harness = harnessCreate({
       leases: [leaseCreate({ serviceId: "api", unit: "dev-tim-akademie--api.service", createdAt: 0 })],
@@ -278,6 +352,7 @@ describe("devLeaseUpUseCase", () => {
     const runner: DevProcessRunner = async (command, args, input) => {
       harness.calls.push({ command, args, input })
       if (command === "systemd-run") started = true
+      if (command === "systemctl" && args[0] === "stop") started = false
       if (command === "ss")
         return createResult({
           exitCode: 0,
@@ -285,7 +360,7 @@ describe("devLeaseUpUseCase", () => {
           stderr: "",
         })
       if (command === "systemctl" && args[0] === "is-active")
-        return createResult({ exitCode: 0, stdout: "active\n", stderr: "" })
+        return createResult({ exitCode: started ? 0 : 3, stdout: started ? "active\n" : "inactive\n", stderr: "" })
       if (command === "systemctl" && args[0] === "show")
         return createResult({ exitCode: 0, stdout: "/test/unit\n", stderr: "" })
       return createResult({ exitCode: 0, stdout: "", stderr: "" })
