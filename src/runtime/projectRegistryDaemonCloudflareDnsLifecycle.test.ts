@@ -937,7 +937,8 @@ describe("projectRegistryDaemonCloudflareDns lifecycle", () => {
       zoneId: "zone", zoneName: "example.com", id: owner, name: `${owner}.example.com`, type: "A" as const,
       content: "203.0.113.10", ttl: 1, proxied: false, projectKeys: [{ owner, name: "app" }],
     })
-    const stored = trackingCreate({ version: 1, records: [record("removed"), record("leo")] })
+    const shared = { ...record("shared"), projectKeys: [{ owner: "removed", name: "app" }, { owner: "leo", name: "app" }] }
+    const stored = trackingCreate({ version: 1, records: [record("removed"), record("leo"), shared] })
     const calls: string[] = []
     const logs: string[] = []
     const queue = projectRegistryDaemonCloudflareDnsCreate({
@@ -949,7 +950,7 @@ describe("projectRegistryDaemonCloudflareDns lifecycle", () => {
     if (!queue.success) throw new Error("queue setup failed")
     queue.data.start()
     await settle()
-    expect(stored.state.records.map((entry) => entry.name)).toEqual(["leo.example.com"])
+    expect(stored.state.records.map((entry) => entry.name)).toEqual(["leo.example.com", "shared.example.com"])
     expect(logs.filter((line) => line.includes("reason=owner-removed"))).toEqual([
       "cloudflare DNS tracking outcome=success operation=forget reason=owner-removed detail=removed.example.com",
     ])

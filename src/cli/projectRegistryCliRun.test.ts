@@ -1878,7 +1878,7 @@ describe("projectRegistryCliRun", () => {
 
   test("defaults project create visibility by owner without overriding explicit flags", async () => {
     const bodies: Array<{ user: string; body?: unknown }> = []
-    for (const user of ["fabian", "leo"]) {
+    for (const user of ["musa", "leo"]) {
       const exitCode = await projectRegistryCliRun(["project", "create", "--name", "site"], {
         environment: { USER: user },
         requestFetch: async (_input, init) => {
@@ -1894,7 +1894,7 @@ describe("projectRegistryCliRun", () => {
     }
     expect(bodies).toEqual([
       {
-        user: "fabian",
+        user: "musa",
         body: expect.objectContaining({ caddy: expect.objectContaining({ networkVisibility: "public" }) }),
       },
       {

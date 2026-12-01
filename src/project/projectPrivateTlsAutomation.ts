@@ -15,7 +15,7 @@ import { projectPrivateTlsTokenOwnerSelect } from "./projectPrivateTlsTokenSelec
  *
  * `leo` and its shared namespace use the default variable (it covers `wonder1.de`); `david`
  * uses the David-zones variable (it covers `david-siewert.com`).
- * `fabian`/`musa` are unbound until they join the tailnet: rendering
+ * `musa` is unbound until they join the tailnet: rendering
  * their enrollments fails closed, exactly like the "code change first"
  * rule for future zones in the owner-zone policy.
  */

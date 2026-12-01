@@ -884,7 +884,7 @@ describe("project use cases", () => {
   test("defaults new leo and david routes to private while other owners stay public", async () => {
     const access = accessCreate(
       { subject: "admin-subject", username: "admin", role: "admin" },
-      { leo: "admin", david: "admin", fabian: "admin", musa: "admin" },
+      { leo: "admin", david: "admin", alice: "admin", musa: "admin" },
     )
 
     for (const [owner, domain] of [
@@ -903,7 +903,7 @@ describe("project use cases", () => {
       })
     }
 
-    for (const owner of ["fabian", "musa"]) {
+    for (const owner of ["alice", "musa"]) {
       const repository = repositoryCreate()
       const result = await projectCreate(
         useCaseOptions(repository, access, { from: 3500, to: 3599 }),
@@ -1249,14 +1249,14 @@ describe("project use cases", () => {
   test("rejects cross-zone, apex, and wildcard private claims on create without mutating", async () => {
     const access = accessCreate(
       { subject: "admin-subject", username: "admin", role: "admin" },
-      { leo: "admin", fabian: "admin" },
+      { leo: "admin", musa: "admin" },
     )
 
     const crossZoneRepository = repositoryCreate()
     const crossZone = await projectCreate(
       useCaseOptions(crossZoneRepository, access, { from: 3800, to: 3899 }),
       {
-        owner: "fabian",
+        owner: "musa",
         name: "cross",
         caddy: { domains: ["x.wonder1.de"], networkVisibility: "private" },
       },
@@ -1264,7 +1264,7 @@ describe("project use cases", () => {
     )
     expect(crossZone.success).toBe(false)
     if (crossZone.success) return
-    expect(crossZone.errorMessage).toContain("webflows.de")
+    expect(crossZone.errorMessage).toContain("covux-design.de")
     expect(crossZoneRepository.calls.create).toHaveLength(0)
 
     for (const domains of [["wonder1.de"], ["*.wonder1.de"]]) {
@@ -1340,35 +1340,35 @@ describe("project use cases", () => {
   test("validates private claims and upstreams on merged edit state", async () => {
     const canonicalR = projectMigrate({
       schemaVersion: 2,
-      owner: "fabian",
+      owner: "musa",
       name: "catalog",
       services: [
         {
           id: "web",
           units: [],
           ownership: "registry",
-          caddy: { port: 4100, domains: ["web.webflows.de"], networkVisibility: "private" },
+          caddy: { port: 4100, domains: ["web.covux-design.de"], networkVisibility: "private" },
         },
       ],
     })
     if (!canonicalR.success) throw new Error(canonicalR.errorMessage)
     const repository = repositoryCreate([canonicalR.data])
-    const access = accessCreate({ subject: "admin-subject", username: "admin", role: "admin" }, { fabian: "admin" })
+    const access = accessCreate({ subject: "admin-subject", username: "admin", role: "admin" }, { musa: "admin" })
     const options = useCaseOptions(repository, access, { from: 4100, to: 4199 })
 
     const crossZone = await projectEdit(
       options,
-      { owner: "fabian", name: "catalog" },
+      { owner: "musa", name: "catalog" },
       { schemaVersion: 2, services: [{ id: "web", caddy: { domains: ["x.wonder1.de"] } }] },
       { expectedRevision: currentRevision },
     )
     expect(crossZone.success).toBe(false)
     if (crossZone.success) return
-    expect(crossZone.errorMessage).toContain("webflows.de")
+    expect(crossZone.errorMessage).toContain("covux-design.de")
 
     const lanUpstream = await projectEdit(
       options,
-      { owner: "fabian", name: "catalog" },
+      { owner: "musa", name: "catalog" },
       { schemaVersion: 2, services: [{ id: "web", caddy: { upstream: "10.0.0.5" } }] },
       { expectedRevision: currentRevision },
     )
@@ -1378,8 +1378,8 @@ describe("project use cases", () => {
 
     const valid = await projectEdit(
       options,
-      { owner: "fabian", name: "catalog" },
-      { schemaVersion: 2, services: [{ id: "web", caddy: { domains: ["shop.webflows.de"] } }] },
+      { owner: "musa", name: "catalog" },
+      { schemaVersion: 2, services: [{ id: "web", caddy: { domains: ["shop.covux-design.de"] } }] },
       { expectedRevision: currentRevision },
     )
     expect(valid.success).toBe(true)

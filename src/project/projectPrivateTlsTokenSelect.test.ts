@@ -18,10 +18,10 @@ describe("projectPrivateTlsTokenOwnerSelect", () => {
   })
 
   test("rejects cross-zone claims naming the allowed zones", () => {
-    const result = projectPrivateTlsTokenOwnerSelect("fabian", "x.wonder1.de")
+    const result = projectPrivateTlsTokenOwnerSelect("musa", "x.wonder1.de")
     expect(result.success).toBe(false)
     if (result.success) return
-    expect(result.errorMessage).toContain("webflows.de")
+    expect(result.errorMessage).toContain("covux-design.de")
   })
 
   test("rejects apex, wildcard, and missing owners", () => {
@@ -52,7 +52,7 @@ describe("projectPrivateTlsTokenResolve", () => {
   test("resolves nothing for rejected claims", async () => {
     let calls = 0
     const result = await projectPrivateTlsTokenResolve({
-      owner: "fabian",
+      owner: "musa",
       hostname: "x.wonder1.de",
       credentialResolve: async () => {
         calls += 1

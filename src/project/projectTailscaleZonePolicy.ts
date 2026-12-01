@@ -10,7 +10,6 @@ export const projectTailscaleZonePolicy: Readonly<Record<string, readonly string
   leo: ["wonder1.de"],
   shared: ["wonder1.de"],
   david: ["david-siewert.com", "wonder1.de"],
-  fabian: ["webflows.de"],
   musa: ["covux-design.de"],
   tim: ["wonder1.de"],
   mit: ["wonder1.de"],

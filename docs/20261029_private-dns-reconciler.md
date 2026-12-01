@@ -91,7 +91,7 @@ The claim is validated first; rejected claims resolve nothing.
   strays, transitional legacy aliases.
 - Rollback CLI/Admin entry point around `tailscaleSplitDnsRollback` and the
   per-owner state files.
-- Credential-scope probes for `david`/`fabian`/`musa` Cloudflare tokens.
+- Credential-scope probes for `david`/`musa` Cloudflare tokens.
 
 ## Follow-up status (2026-10-29)
 

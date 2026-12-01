@@ -21,7 +21,6 @@ Narrower access stays manual Tailscale-admin ACL work.
   |---|---|
   | `leo` | `wonder1.de` |
   | `david` | `david-siewert.com` |
-  | `fabian` | `webflows.de` |
   | `musa` | `covux-design.de` |
 
 - `presentation-example-1.leonardomora.de` and `preview.rift-command.com`
@@ -34,8 +33,8 @@ Narrower access stays manual Tailscale-admin ACL work.
   per-host DNS-01 enrollment (no wildcard coverage beyond one level).
 - Non-loopback upstream on a private route is a hard error with an
   explanatory message. Enforced for `leo` first (later `david`);
-  `fabian`/`musa` do not use Tailscale yet and default to public, so the
-  check cannot misfire on their routes.
+  `musa` does not use Tailscale yet and defaults to public, so the
+  check cannot misfire on those routes.
 - CLI success on a private domain prints a tailnet-DNS hint (browser DoH
   bypasses split-DNS; enable Tailscale DNS on the client).
 
@@ -53,13 +52,13 @@ Narrower access stays manual Tailscale-admin ACL work.
   dnsmasq exact-host resolver (`wonder1-server/tailscale/`), Tailscale split-DNS
   API control (`wonder1-server/tailscale-control/`, per-batch state files,
   root-only token), private Caddy + per-host TLS, retirement/verification.
-- Credential files exist for all four owners in
-  `/etc/project-registry/cloudflare/` (`leo/david/fabian/musa.env`,
+- Credential files exist for the owners in
+  `/etc/project-registry/cloudflare/` (`leo/david/musa.env`,
   root-only). `leo.env` provably covers `wonder1.de` (coding cutover with
   trusted DNS-01 certs, 2026-10-24).
 - Credential gate still to probe on `leo-servr` (read-only `/zones?name=`
   lookups, token never printed): does `david.env` cover
-  `david-siewert.com`, `fabian.env` cover `webflows.de`, `musa.env` cover
+  `david-siewert.com`, `musa.env` cover
   `covux-design.de`? Missing scope means the owner mints a Zone-Read +
   DNS-Edit token; no code involved.
 
@@ -101,14 +100,14 @@ Narrower access stays manual Tailscale-admin ACL work.
   name.
 - Phase 2, `leo` self-serve on `wonder1.de` (pilot).
 - Phase 3, `david` self-serve on `david-siewert.com` (import near no-op).
-- Phase 4, `fabian`/`musa` when they join the tailnet.
+- Phase 4, `musa` when they join the tailnet.
 
 ## Acceptance
 
 - `leo` adds `checkout.wonder1.de` private: resolves on tailnet with DNS
   enabled, trusted cert (single-level via wildcard, multi-level via
   per-host enrollment), private Caddy serves, no public record created.
-- `fabian` claiming `x.wonder1.de` fails naming `webflows.de`.
+- `musa` claiming `x.wonder1.de` fails naming `covux-design.de`.
 - Private route with LAN upstream fails with the explanatory error.
 - `status --json` reports private-DNS queue/failures; key expiry defers
   with retry, same as Cloudflare path.

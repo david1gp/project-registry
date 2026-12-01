@@ -7,14 +7,14 @@ authoritative for every not-yet-migrated scope until Phase 2.
 
 ## 0. Credential gate (read-only, tokens never printed)
 
-For each owner token in `/etc/project-registry/cloudflare/{leo,david,fabian,musa}.env`,
+For each owner token in `/etc/project-registry/cloudflare/{leo,david,musa}.env`,
 probe zone visibility without mutating anything (same pattern as the
 2026-10-20 audit, §9):
 
 ```bash
-for owner in leo david fabian musa; do
+for owner in leo david musa; do
   ( set -a; . /etc/project-registry/cloudflare/$owner.env; set +a
-    for zone in wonder1.de david-siewert.com webflows.de covux-design.de; do
+    for zone in wonder1.de david-siewert.com covux-design.de; do
       echo "== $owner / $zone"
       curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
         "https://api.cloudflare.com/client/v4/zones?name=$zone" | head -c 300; echo
@@ -26,7 +26,7 @@ Required results before continuing:
 
 - `leo.env` sees `wonder1.de` (already proven by the coding cutover).
 - `david.env` sees `david-siewert.com`.
-- `fabian.env` sees `webflows.de`, `musa.env` sees `covux-design.de`
+- `musa.env` sees `covux-design.de`
   (needed for Phases 3–4 only; may lag Phase 1/2).
 
 Missing scope means the owner mints a Zone-Read + DNS-Edit token and you

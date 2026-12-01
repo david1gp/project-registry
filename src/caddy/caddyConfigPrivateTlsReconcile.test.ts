@@ -303,7 +303,7 @@ describe("caddyConfigPrivateTlsReconcileCreate", () => {
   })
 
   test("fails closed on unenrollable claims, listener resolvers, and missing snapshots", async () => {
-    const unbound = [project("app", ["api.preview.webflows.de"], "fabian")]
+    const unbound = [project("app", ["api.preview.covux-design.de"], "musa")]
     const unboundConfig = generatePrivate(unbound)
     const reconcileR = caddyConfigPrivateTlsReconcileCreate({
       enabled: true,
@@ -313,7 +313,7 @@ describe("caddyConfigPrivateTlsReconcileCreate", () => {
     const unboundR = await reconcileR.data(unboundConfig, unbound)
     expect(unboundR.success).toBe(false)
     if (unboundR.success) return
-    expect(unboundR.errorMessage).toContain('owner "fabian"')
+    expect(unboundR.errorMessage).toContain('owner "musa"')
 
     const projects = [project("app", ["api.preview.wonder1.de"])]
     const config = generatePrivate(projects)

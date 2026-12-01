@@ -42,11 +42,11 @@ describe("projectTailscalePrivateRoutesValidate", () => {
         {
           schemaVersion: 2,
           services: [
-            { id: "web", caddy: { port: 3000, domains: ["x.webflows.de"], networkVisibility: "private" } },
+            { id: "web", caddy: { port: 3000, domains: ["x.covux-design.de"], networkVisibility: "private" } },
             { id: "worker", caddy: null },
           ],
         },
-        "fabian",
+        "musa",
       ).success,
     ).toBe(true)
   })
@@ -54,11 +54,11 @@ describe("projectTailscalePrivateRoutesValidate", () => {
   test("rejects cross-zone private domains with the allowed zones", () => {
     const result = projectTailscalePrivateRoutesValidate(
       { caddy: { port: 3000, domains: ["x.wonder1.de"], networkVisibility: "private" } },
-      "fabian",
+      "musa",
     )
     expect(result.success).toBe(false)
     if (result.success) return
-    expect(result.errorMessage).toContain("webflows.de")
+    expect(result.errorMessage).toContain("covux-design.de")
   })
 
   test("grandfathers already-served private domains but validates new ones", () => {

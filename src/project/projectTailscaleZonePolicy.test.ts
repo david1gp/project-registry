@@ -7,7 +7,6 @@ describe("projectTailscaleZonePolicy", () => {
       leo: ["wonder1.de"],
       shared: ["wonder1.de"],
       david: ["david-siewert.com", "wonder1.de"],
-      fabian: ["webflows.de"],
       musa: ["covux-design.de"],
       tim: ["wonder1.de"],
       mit: ["wonder1.de"],
@@ -27,7 +26,7 @@ describe("projectTailscaleZoneClaimValidate", () => {
     }
     for (const hostname of [
       "wonder1.de", "david-siewert.com", "*.wonder1.de", "*.david-siewert.com",
-      "evilwonder1.de", "wonder1.de.evil.com", "app.webflows.de",
+      "evilwonder1.de", "wonder1.de.evil.com", "app.covux-design.de",
     ]) {
       expect(projectTailscaleZoneClaimValidate("david", hostname).success).toBe(false)
     }
@@ -45,10 +44,6 @@ describe("projectTailscaleZoneClaimValidate", () => {
     expect(projectTailscaleZoneClaimValidate("david", "app.david-siewert.com")).toMatchObject({
       success: true,
       data: "david-siewert.com",
-    })
-    expect(projectTailscaleZoneClaimValidate("fabian", "shop.webflows.de")).toMatchObject({
-      success: true,
-      data: "webflows.de",
     })
     expect(projectTailscaleZoneClaimValidate("musa", "site.covux-design.de")).toMatchObject({
       success: true,
@@ -80,10 +75,10 @@ describe("projectTailscaleZoneClaimValidate", () => {
   })
 
   test("rejects cross-zone claims naming the owner's allowed zones", () => {
-    const result = projectTailscaleZoneClaimValidate("fabian", "x.wonder1.de")
+    const result = projectTailscaleZoneClaimValidate("musa", "x.wonder1.de")
     expect(result.success).toBe(false)
     if (result.success) return
-    expect(result.errorMessage).toContain("webflows.de")
+    expect(result.errorMessage).toContain("covux-design.de")
     expect(result.errorMessage).toContain("x.wonder1.de")
   })
 
@@ -104,10 +99,10 @@ describe("projectTailscaleZoneClaimValidate", () => {
     const trailingDot = projectTailscaleZoneClaimValidate("leo", "wonder1.de.")
     expect(trailingDot.success).toBe(false)
 
-    const foreignApex = projectTailscaleZoneClaimValidate("fabian", "wonder1.de")
+    const foreignApex = projectTailscaleZoneClaimValidate("musa", "wonder1.de")
     expect(foreignApex.success).toBe(false)
     if (foreignApex.success) return
-    expect(foreignApex.errorMessage).toContain("webflows.de")
+    expect(foreignApex.errorMessage).toContain("covux-design.de")
   })
 
   test("rejects wildcard inputs", () => {

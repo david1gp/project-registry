@@ -235,8 +235,8 @@ provision that file from a secret store or pass it with `PROJECT_REGISTRY_ZITADE
 Cloudflare DNS credentials are owner-scoped. The daemon reads
 `/etc/project-registry/cloudflare/{owner}.env`, where `{owner}` is the project owner; set
 `PROJECT_REGISTRY_CLOUDFLARE_CREDENTIALS_DIR` to use another absolute directory. The installer
-reads the existing owner environment files from `PROJECT_REGISTRY_CLOUDFLARE_{LEO,DAVID,FABIAN}_SOURCE`
-(defaulting to the three server-repository `env/env.conf` files), then seeds missing owner files in a root-owned `0700`
+reads the existing owner environment files from `PROJECT_REGISTRY_CLOUDFLARE_{LEO,DAVID}_SOURCE`
+(defaulting to the two server-repository `env/env.conf` files), then seeds missing owner files in a root-owned `0700`
 directory. Existing owner targets must be regular non-symbolic files; their contents are preserved while ownership and
 mode are normalized to root-owned `0600`. Each source may define
 `CLOUDFLARE_API_TOKEN`; the daemon also accepts `CF_API_TOKEN` in owner files, with the preferred
@@ -249,7 +249,6 @@ in the non-secret daemon environment to disable DNS globally. For example:
 sudo env \
   PROJECT_REGISTRY_CLOUDFLARE_LEO_SOURCE=/home/david/leo_internal/dev-servers/wonder1-server/env/env.conf \
   PROJECT_REGISTRY_CLOUDFLARE_DAVID_SOURCE=/home/david/leo_internal/dev-servers/david-server/env/env.conf \
-  PROJECT_REGISTRY_CLOUDFLARE_FABIAN_SOURCE=/home/david/leo_internal/dev-servers/fabian-server/env/env.conf \
   PROJECT_REGISTRY_ZITADEL_SOURCE=/run/secrets/project-registry-zitadel.env \
   BUN_BIN=/home/david/.bun/bin/bun \
   PROJECT_REGISTRY_SOURCE=/home/david/adaptive/project-registry \

@@ -192,7 +192,6 @@ describe("project-registryd production staging", () => {
         PROJECT_REGISTRY_CADDY_ACCESS_LOG_ROOT: "",
         PROJECT_REGISTRY_CLOUDFLARE_LEO_SOURCE: cloudflare,
         PROJECT_REGISTRY_CLOUDFLARE_DAVID_SOURCE: cloudflare,
-        PROJECT_REGISTRY_CLOUDFLARE_FABIAN_SOURCE: cloudflare,
         PROJECT_REGISTRY_LEGACY_CLOUDFLARE_PATH: join(directory, "legacy.env"),
         PROJECT_REGISTRY_LEGACY_CLOUDFLARE_DROPIN_PATH: join(directory, "legacy.conf"),
         CADDY_SERVICE_IDENTITY_FILE: join(identityFixtureDirectory, "root.properties"),
@@ -222,8 +221,8 @@ describe("project-registryd production staging", () => {
       "PROJECT_REGISTRY_HTTPS_LISTENER=:443",
       "PROJECT_REGISTRY_PORT_FROM=3000",
       "PROJECT_REGISTRY_PORT_TO=3999",
-      "PROJECT_REGISTRY_USERS=leo,david,fabian",
-      'PROJECT_REGISTRY_DEFAULT_USER_DOMAINS={"leo":"wonder1.de","david":"david-siewert.com","fabian":"webflows.de"}',
+      "PROJECT_REGISTRY_USERS=leo,david",
+      'PROJECT_REGISTRY_DEFAULT_USER_DOMAINS={"leo":"wonder1.de","david":"david-siewert.com"}',
       "PROJECT_REGISTRY_CLOUDFLARE_CREDENTIALS_DIR=/etc/project-registry/cloudflare",
       "# PROJECT_REGISTRY_CADDY_ACCESS_LOG_ROOT=/var/lib/project-registry/caddy-access-logs",
       "# PROJECT_REGISTRY_CLOUDFLARE_DNS_ENABLED=false",
@@ -375,7 +374,6 @@ describe("project-registryd production staging", () => {
       const cloudflareSources = {
         leo: join(directory, "leo.env"),
         david: join(directory, "david.env"),
-        fabian: join(directory, "fabian.env"),
       }
       const bun = join(directory, "bun")
       const tools = join(directory, "tools")
@@ -395,7 +393,6 @@ describe("project-registryd production staging", () => {
       )
       await Bun.write(cloudflareSources.leo, "CLOUDFLARE_API_TOKEN=leo-fixture-token\n")
       await Bun.write(cloudflareSources.david, "CLOUDFLARE_API_TOKEN=david-fixture-token\n")
-      await Bun.write(cloudflareSources.fabian, "CLOUDFLARE_API_TOKEN=fabian-fixture-token\n")
       await Bun.write(
         bun,
         '#!/bin/sh\nset -eu\nif [ "$1" = "--version" ]; then exit 0; fi\nif [ "$1" = "run" ] && [ "$2" = "build:lib" ]; then mkdir -p dist node_modules; printf \'daemon\\n\' > dist/daemon.js; exit 0; fi\nexit 1\n',
@@ -432,7 +429,6 @@ describe("project-registryd production staging", () => {
         PROJECT_REGISTRY_SERVER_IP_DISCOVERY_TIMEOUT_MS: "1750",
         PROJECT_REGISTRY_CLOUDFLARE_LEO_SOURCE: cloudflareSources.leo,
         PROJECT_REGISTRY_CLOUDFLARE_DAVID_SOURCE: cloudflareSources.david,
-        PROJECT_REGISTRY_CLOUDFLARE_FABIAN_SOURCE: cloudflareSources.fabian,
         PROJECT_REGISTRY_LEGACY_CLOUDFLARE_PATH: join(directory, "legacy-cloudflare.env"),
         PROJECT_REGISTRY_LEGACY_CLOUDFLARE_DROPIN_PATH: join(directory, "cloudflare.conf"),
         PROJECT_REGISTRY_CLOUDFLARE_DNS_ENABLED: "false",
@@ -445,9 +441,7 @@ describe("project-registryd production staging", () => {
       const credentialDirectory = join(configRoot, "cloudflare")
       await mkdir(credentialDirectory, { recursive: true, mode: 0o700 })
       await Bun.write(join(credentialDirectory, "leo.env"), "CLOUDFLARE_API_TOKEN=user-updated-leo\n")
-      await Bun.write(join(credentialDirectory, "fabian.env"), "CLOUDFLARE_API_TOKEN=other-owner-value\n")
       await chmod(join(credentialDirectory, "leo.env"), 0o644)
-      await chmod(join(credentialDirectory, "fabian.env"), 0o644)
 
       const result = await command("bash", [installer, "--apply"], environment)
 
@@ -468,7 +462,6 @@ describe("project-registryd production staging", () => {
       for (const [owner, token] of Object.entries({
         leo: "user-updated-leo",
         david: "david-fixture-token",
-        fabian: "other-owner-value",
       })) {
         const credentialPath = join(configRoot, "cloudflare", `${owner}.env`)
         expect(await readFile(credentialPath, "utf8")).toContain(`CLOUDFLARE_API_TOKEN=${token}`)

@@ -7,8 +7,7 @@ describe("projectNetworkVisibilityDefault", () => {
     expect(projectNetworkVisibilityDefault("david")).toBe("private")
   })
 
-  test("keeps fabian, musa, and unknown owners public", () => {
-    expect(projectNetworkVisibilityDefault("fabian")).toBe("public")
+  test("keeps musa and unknown owners public", () => {
     expect(projectNetworkVisibilityDefault("musa")).toBe("public")
     expect(projectNetworkVisibilityDefault("someone-else")).toBe("public")
   })

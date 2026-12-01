@@ -413,7 +413,6 @@ exec /usr/bin/install "\${filtered[@]}"
         OIDC_PARITY_LOG: join(directory, "oidc-parity.log"),
         PROJECT_REGISTRY_CLOUDFLARE_LEO_SOURCE: cloudflareSource,
         PROJECT_REGISTRY_CLOUDFLARE_DAVID_SOURCE: cloudflareSource,
-        PROJECT_REGISTRY_CLOUDFLARE_FABIAN_SOURCE: cloudflareSource,
         PROJECT_REGISTRY_LEGACY_CLOUDFLARE_PATH: join(directory, "legacy-cloudflare.env"),
         PROJECT_REGISTRY_LEGACY_CLOUDFLARE_DROPIN_PATH: join(directory, "cloudflare.conf"),
         PATH: `${fakeBin}:${Bun.env.PATH ?? ""}`,

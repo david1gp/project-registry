@@ -18,7 +18,6 @@ ZITADEL_TARGET="${PROJECT_REGISTRY_ZITADEL_TARGET:-$CONFIG_ROOT/zitadel.env}"
 CLOUDFLARE_CREDENTIALS_DIR="${PROJECT_REGISTRY_CLOUDFLARE_CREDENTIALS_DIR:-$CONFIG_ROOT/cloudflare}"
 CLOUDFLARE_LEO_SOURCE="${PROJECT_REGISTRY_CLOUDFLARE_LEO_SOURCE:-/home/david/leo_internal/dev-servers/wonder1-server/env/env.conf}"
 CLOUDFLARE_DAVID_SOURCE="${PROJECT_REGISTRY_CLOUDFLARE_DAVID_SOURCE:-/home/david/leo_internal/dev-servers/david-server/env/env.conf}"
-CLOUDFLARE_FABIAN_SOURCE="${PROJECT_REGISTRY_CLOUDFLARE_FABIAN_SOURCE:-/home/david/leo_internal/dev-servers/fabian-server/env/env.conf}"
 LEGACY_CLOUDFLARE_PATH="${PROJECT_REGISTRY_LEGACY_CLOUDFLARE_PATH:-$CONFIG_ROOT/cloudflare.env}"
 LEGACY_CLOUDFLARE_DROPIN_PATH="${PROJECT_REGISTRY_LEGACY_CLOUDFLARE_DROPIN_PATH:-/etc/systemd/system/project-registryd.service.d/cloudflare.conf}"
 REPOSITORY_PATH="${PROJECT_REGISTRY_REPOSITORY_PATH:-/home/caddy/project-registry-history}"
@@ -60,7 +59,7 @@ Environment:
   PROJECT_REGISTRY_ZITADEL_SOURCE  optional separately provisioned Zitadel env to copy
   PROJECT_REGISTRY_ZITADEL_TARGET  required Zitadel env destination (default: config root/zitadel.env)
   PROJECT_REGISTRY_CLOUDFLARE_CREDENTIALS_DIR  owner credential directory (default: config root/cloudflare)
-  PROJECT_REGISTRY_CLOUDFLARE_{LEO,DAVID,FABIAN}_SOURCE  existing owner env files containing CLOUDFLARE_API_TOKEN
+  PROJECT_REGISTRY_CLOUDFLARE_{LEO,DAVID}_SOURCE  existing owner env files containing CLOUDFLARE_API_TOKEN
   PROJECT_REGISTRY_LEGACY_CLOUDFLARE_PATH  old global token path to remove during apply
   PROJECT_REGISTRY_LEGACY_CLOUDFLARE_DROPIN_PATH  old systemd drop-in to remove during apply
   PROJECT_REGISTRY_CADDY_ACCESS_LOG_ROOT  opt-in Caddy access-log root (unset disables logging)
@@ -193,7 +192,7 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
   else
     printf 'dry-run: would retain separately provisioned Zitadel environment at %s (required before activation)\n' "$ZITADEL_TARGET"
   fi
-  printf 'dry-run: would provision leo,david,fabian Cloudflare credentials under %s (root-owned mode 0600; directory mode 0700)\n' "$CLOUDFLARE_CREDENTIALS_DIR"
+  printf 'dry-run: would provision leo,david Cloudflare credentials under %s (root-owned mode 0600; directory mode 0700)\n' "$CLOUDFLARE_CREDENTIALS_DIR"
   printf 'dry-run: would remove legacy global Cloudflare environment %s and drop-in %s\n' \
     "$LEGACY_CLOUDFLARE_PATH" "$LEGACY_CLOUDFLARE_DROPIN_PATH"
   if [[ -n "$PROJECT_REGISTRY_CADDY_ACCESS_LOG_ROOT" ]]; then
@@ -228,7 +227,7 @@ fi
   exit 1
 }
 
-for cloudflare_source in "$CLOUDFLARE_LEO_SOURCE" "$CLOUDFLARE_DAVID_SOURCE" "$CLOUDFLARE_FABIAN_SOURCE"; do
+for cloudflare_source in "$CLOUDFLARE_LEO_SOURCE" "$CLOUDFLARE_DAVID_SOURCE"; do
   [[ -f "$cloudflare_source" && ! -L "$cloudflare_source" && -r "$cloudflare_source" ]] || {
     printf 'missing or unreadable owner Cloudflare environment: %s\n' "$cloudflare_source" >&2
     exit 1
@@ -343,8 +342,8 @@ printf '%s\n' \
   '# Normalized OIDC values are staged separately from the non-secret settings.' \
   "PROJECT_REGISTRY_REPOSITORY_PATH=$REPOSITORY_PATH" \
   'PROJECT_REGISTRY_REPOSITORY_BRANCH=main' \
-  'PROJECT_REGISTRY_USERS=leo,david,fabian' \
-  'PROJECT_REGISTRY_DEFAULT_USER_DOMAINS={"leo":"leonardomora.de","david":"david-siewert.com","fabian":"webflows.de"}' \
+  'PROJECT_REGISTRY_USERS=leo,david' \
+  'PROJECT_REGISTRY_DEFAULT_USER_DOMAINS={"leo":"leonardomora.de","david":"david-siewert.com"}' \
   "PROJECT_REGISTRY_CLOUDFLARE_CREDENTIALS_DIR=$CLOUDFLARE_CREDENTIALS_DIR" \
   'PROJECT_REGISTRY_SOCKET_DIRECTORY=/run/project-registry' \
   'PROJECT_REGISTRY_WEB_HOST=127.0.0.1' \
@@ -384,8 +383,7 @@ if [[ -n "$ZITADEL_SOURCE" ]]; then
 fi
 normalize_cloudflare_environment "$CLOUDFLARE_LEO_SOURCE" "$cloudflare_stage_directory/leo.env"
 normalize_cloudflare_environment "$CLOUDFLARE_DAVID_SOURCE" "$cloudflare_stage_directory/david.env"
-normalize_cloudflare_environment "$CLOUDFLARE_FABIAN_SOURCE" "$cloudflare_stage_directory/fabian.env"
-for owner in leo david fabian; do
+for owner in leo david; do
   target="$CLOUDFLARE_CREDENTIALS_DIR/$owner.env"
   if [[ -L "$target" ]]; then
     printf 'Cloudflare credential target must not be a symbolic link: %s\n' "$target" >&2

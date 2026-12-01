@@ -111,11 +111,11 @@ describe("projectPrivateTlsAutomationRender", () => {
 
   test("rejects cross-zone, apex, and wildcard inputs without rendering", () => {
     const crossZone = projectPrivateTlsAutomationRender({
-      claims: [{ owner: "fabian", hostnames: ["api.preview.wonder1.de"] }],
+      claims: [{ owner: "musa", hostnames: ["api.preview.wonder1.de"] }],
     })
     expect(crossZone.success).toBe(false)
     if (crossZone.success) return
-    expect(crossZone.errorMessage).toContain("webflows.de")
+    expect(crossZone.errorMessage).toContain("covux-design.de")
 
     const apex = projectPrivateTlsAutomationRender({ claims: [{ owner: "leo", hostnames: ["wonder1.de"] }] })
     expect(apex.success).toBe(false)
@@ -158,11 +158,11 @@ describe("projectPrivateTlsAutomationRender", () => {
 
   test("fails closed when an owner has no token environment binding", () => {
     const rendered = projectPrivateTlsAutomationRender({
-      claims: [{ owner: "fabian", hostnames: ["api.preview.webflows.de"] }],
+      claims: [{ owner: "musa", hostnames: ["api.preview.covux-design.de"] }],
     })
     expect(rendered.success).toBe(false)
     if (rendered.success) return
-    expect(rendered.errorMessage).toContain('owner "fabian"')
+    expect(rendered.errorMessage).toContain('owner "musa"')
   })
 
   test("rejects invalid bindings, duplicate cross-owner claims, and malformed input", () => {
@@ -204,7 +204,6 @@ describe("projectPrivateTlsAutomationRender", () => {
     expect(rendered.data.tls).toEqual({ automation: { policies: [] }, certificates: { automate: [] } })
     expect(projectPrivateTlsTokenEnvVarsDefault.leo).toBe("CLOUDFLARE_API_TOKEN")
     expect(projectPrivateTlsTokenEnvVarsDefault.david).toBe("CLOUDFLARE_API_TOKEN_DAVID_ZONES")
-    expect(projectPrivateTlsTokenEnvVarsDefault.fabian).toBeUndefined()
     expect(projectPrivateTlsTokenEnvVarsDefault.musa).toBeUndefined()
   })
 })

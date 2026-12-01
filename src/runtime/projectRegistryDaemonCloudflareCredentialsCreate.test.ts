@@ -98,20 +98,20 @@ describe("projectRegistryDaemonCloudflareCredentialsCreate", () => {
     process.env.CLOUDFLARE_API_TOKEN = "global-token"
     process.env.CF_API_TOKEN = "legacy-global-token"
     try {
-      await expect(credentialsR.data.tokenResolve("fabian")).resolves.toMatchObject({ success: true, data: undefined })
+      await expect(credentialsR.data.tokenResolve("musa")).resolves.toMatchObject({ success: true, data: undefined })
     } finally {
       if (preferred === undefined) delete process.env.CLOUDFLARE_API_TOKEN
       else process.env.CLOUDFLARE_API_TOKEN = preferred
       if (alias === undefined) delete process.env.CF_API_TOKEN
       else process.env.CF_API_TOKEN = alias
     }
-    filesystem.files.set("/etc/project-registry/cloudflare/fabian.env", "CLOUDFLARE_API_TOKEN=first-token\n")
-    await expect(credentialsR.data.tokenResolve("fabian")).resolves.toMatchObject({
+    filesystem.files.set("/etc/project-registry/cloudflare/musa.env", "CLOUDFLARE_API_TOKEN=first-token\n")
+    await expect(credentialsR.data.tokenResolve("musa")).resolves.toMatchObject({
       success: true,
       data: "first-token",
     })
-    filesystem.files.set("/etc/project-registry/cloudflare/fabian.env", "CF_API_TOKEN=changed-token\n")
-    await expect(credentialsR.data.tokenResolve("fabian")).resolves.toMatchObject({
+    filesystem.files.set("/etc/project-registry/cloudflare/musa.env", "CF_API_TOKEN=changed-token\n")
+    await expect(credentialsR.data.tokenResolve("musa")).resolves.toMatchObject({
       success: true,
       data: "changed-token",
     })

@@ -155,15 +155,15 @@ describe("projectRegistryDaemonPrivateTls lifecycle", () => {
     if (!queueR.success) throw new Error("setup failed")
     expect(queueR.data.start().success).toBe(true)
 
-    const foreign = project("app", ["api.preview.wonder1.de"], "fabian")
+    const foreign = project("app", ["api.preview.wonder1.de"], "musa")
     projects = [foreign]
     queueR.data.projectCreateAfterPersistence(foreign)
     await settle()
     let status = queueR.data.status()
     expect(status.enrolled).toEqual([])
     expect(status.errors).toHaveLength(1)
-    expect(status.errors[0]).toMatchObject({ owner: "fabian", operation: "claim" })
-    expect(status.errors[0]?.errorMessage).toContain("webflows.de")
+    expect(status.errors[0]).toMatchObject({ owner: "musa", operation: "claim" })
+    expect(status.errors[0]?.errorMessage).toContain("covux-design.de")
 
     const renamed = project("app", ["api.preview.sales.wonder1.de"])
     projects = [renamed]
