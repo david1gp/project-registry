@@ -46,6 +46,19 @@ never the preview port or `.env.preview`. The lease expires automatically at
 createdAt + ttl (default 4h). Shareable URLs come from preview servers, never from
 dev servers. Never run `bun run dev` on the preview port by hand.
 
+Each user can run one dev server per checkout, including git worktrees anywhere
+(e.g. `/tmp`), provided they belong to the project in an allowed dev root. Run
+`dev up` in the checkout, or pass `--dir <path>`; the current directory is the
+default. The output includes `DEV_DIR` and `DEV_URL`. `dev ls` shows `DIR` and
+`INSTANCE`; the server receives `PROJECT_REGISTRY_DEV_INSTANCE` (`main` or
+`wt<hash>`), useful for separating data. The per-user live lease limit is set by
+`PROJECT_REGISTRY_DEV_MAX_LEASES_PER_USER` on the daemon (default 8).
+
+Run `project-registry dev down <project>` from the same checkout (or use `--dir`)
+to stop it; `--all` stops all your leases for that project. If the selected
+checkout has no lease, a single remaining lease is stopped; multiple leases require
+a directory or `--all`.
+
 ### Rootless container services
 
 A managed service can run a rootless Podman container as the service user

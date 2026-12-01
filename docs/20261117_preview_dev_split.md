@@ -24,6 +24,17 @@ deployments that must never share a port, domain, or env file.
   `HOST=127.0.0.1` set. Dev servers are localhost-only: `DEV_URL` is
   `http://127.0.0.1:<port>`; they get no hostname, no Caddy route, and no DNS.
   Shareable URLs for users come from preview servers, never from dev servers.
+- One server per checkout per user: run `dev up` in the main checkout or any git
+  worktree of the project, including under `/tmp`. The cwd selects the checkout;
+  `--dir <path>` overrides it. The checkout must belong to a project in an allowed
+  dev root. Outside a git checkout, the registered main checkout is used (`--root`
+  selects the fallback root). `dev up` prints `DEV_DIR` and `DEV_URL`; `dev ls`
+  shows `DIR` and `INSTANCE`. The unit receives `PROJECT_REGISTRY_DEV_INSTANCE`
+  (`main` or `wt<hash>`). The daemon's `PROJECT_REGISTRY_DEV_MAX_LEASES_PER_USER`
+  limits live leases per user (default 8).
+- `dev down <project>` selects the cwd checkout or `--dir`; if it has no lease,
+  the only remaining lease is stopped, or multiple leases require a selection.
+  `dev down <project> --all` stops all your leases for that project.
 - The lease expires automatically at `createdAt + ttlMs` (default 4h); HTTP activity
   and re-running `dev up` never extend it. On expiry and on `dev down` the daemon
   stops the unit and drops the tracking record (best-effort, idempotent, retried by
