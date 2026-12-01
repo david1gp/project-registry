@@ -23,6 +23,7 @@ function leaseState(port: number, name: string): DevLeaseTrackingState {
         projectKey: { owner: "tim", name },
         serviceId: "default",
         user: "tim",
+        instance: "main",
         port,
         unit: `dev-tim-${name}.service`,
         state: "active",
@@ -132,7 +133,7 @@ describe("devLeaseTrackingCreate", () => {
     if (!result.success) return
     expect(result.data.leases).toHaveLength(1)
     expect(result.data.leases[0]).not.toHaveProperty("hostname")
-    expect(result.data.leases[0]).toMatchObject({ port: 4300, unit: "dev-tim-akademie.service" })
+    expect(result.data.leases[0]).toMatchObject({ port: 4300, unit: "dev-tim-akademie.service", instance: "main" })
   })
 
   test("applies concurrent writes in call order", async () => {

@@ -55,8 +55,8 @@ export type ProjectRegistryCliInvocation = {
     | { kind: "perms"; project?: string; all?: true; apply?: true }
     | { kind: "project-delete-by-port"; port: number }
     | { kind: "project-history"; name: string; limit?: number; owner?: string }
-    | { kind: "dev-up"; name: string; ttlMs?: number; service?: string; root?: string }
-    | { kind: "dev-down"; name: string }
+    | { kind: "dev-up"; name: string; ttlMs?: number; service?: string; root?: string; directory?: string }
+    | { kind: "dev-down"; name: string; directory?: string; all?: boolean }
     | { kind: "dev-ls" }
     | {
         kind: "svc"

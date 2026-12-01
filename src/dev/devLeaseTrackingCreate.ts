@@ -16,7 +16,7 @@ function stateIsUnique(state: DevLeaseTrackingState): boolean {
   const projectKeys = new Set<string>()
   const ports = new Set<number>()
   for (const lease of state.leases) {
-    const projectKeyValue = `${lease.projectKey.owner}\0${lease.projectKey.name}`
+    const projectKeyValue = `${lease.projectKey.owner}\0${lease.projectKey.name}\0${lease.instance ?? "main"}`
     if (projectKeys.has(projectKeyValue)) return false
     projectKeys.add(projectKeyValue)
     if (ports.has(lease.port)) return false
@@ -30,7 +30,7 @@ function stateParse(value: unknown): Result<DevLeaseTrackingState> {
   if (!parsed.success || !stateIsUnique(parsed.output)) {
     return createResultError("devLeaseTrackingRead", "Dev lease tracking state is corrupt")
   }
-  return createResult(parsed.output)
+  return createResult({ ...parsed.output, leases: parsed.output.leases.map((lease) => ({ ...lease, instance: lease.instance ?? "main" })) })
 }
 
 export function devLeaseTrackingCreate(options: {

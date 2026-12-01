@@ -14,6 +14,8 @@ export const devLeaseRecordSchema = a.object({
   }),
   serviceId: a.optional(a.pipe(a.string(), a.regex(/^[a-z0-9][a-z0-9-]*$/))),
   user: nonBlankTextSchema,
+  directory: a.optional(nonBlankTextSchema),
+  instance: a.optional(a.pipe(a.string(), a.regex(/^(main|wt[0-9a-f]{8})$/))),
   port: a.pipe(a.number(), a.integer(), a.minValue(1), a.maxValue(65535)),
   unit: nonBlankTextSchema,
   state: devLeaseStateSchema,

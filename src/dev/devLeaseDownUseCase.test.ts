@@ -78,6 +78,17 @@ describe("devLeaseDownUseCase", () => {
     expect(calls).toEqual([])
   })
 
+  test("requires a selection for multiple leases and can stop all", async () => {
+    const tracking = trackingCreate([leaseCreate(), { ...leaseCreate(), unit: "dev-tim-akademie-wt12345678.service", directory: "/tmp/worktree", instance: "wt12345678", port: 4401 }])
+    const runner: DevProcessRunner = async () => createResult({ exitCode: 0, stdout: "", stderr: "" })
+    const ambiguous = await devLeaseDownUseCase({ user: "tim", name: "akademie", tracking, runner })
+    expect(ambiguous.success).toBe(false)
+    expect(tracking.state.leases).toHaveLength(2)
+    const all = await devLeaseDownUseCase({ user: "tim", name: "akademie", tracking, runner, all: true })
+    expect(all.success).toBe(true)
+    expect(tracking.state.leases).toHaveLength(0)
+  })
+
   test("a stuck unit still loses its lease without any Caddy regenerate", async () => {
     const tracking = trackingCreate([leaseCreate()])
     const result = await devLeaseDownUseCase({

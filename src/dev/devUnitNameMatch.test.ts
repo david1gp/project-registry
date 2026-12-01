@@ -8,6 +8,8 @@ describe("devUnitNameMatch", () => {
       { user: "tim", project: "akademie" },
       { user: "david", project: "coding-configurator" },
       { user: "leo", project: "offers", serviceId: "api" },
+      { user: "leo", project: "offers", serviceId: "api", instance: "wt12345678" },
+      { user: "tim", project: "akademie", instance: "wt12345678" },
       { user: "svc$", project: "web" },
     ]) {
       const unitR = devUnitName(options)
@@ -22,6 +24,8 @@ describe("devUnitNameMatch", () => {
       "dev-hugepages.mount",
       "dev-mqueue.mount",
       "some-other.service",
+      "proj-tim-akademie.service",
+      "proj-tim-akademie-wt12345678.service",
       "caddy.service",
       "dev-.service",
       "dev-tim-.service",

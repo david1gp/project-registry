@@ -6,6 +6,7 @@ export type DevUnitStartSpec = {
   user: string
   uid: number
   workingDirectory: string
+  instance?: string
   port: number
   pathValue: string
   command: string
@@ -76,6 +77,7 @@ async function startInternal(
     `--setenv=PORT=${spec.port}`,
     "--setenv=HOST=127.0.0.1",
     `--setenv=DEV_URL=http://127.0.0.1:${spec.port}`,
+    `--setenv=PROJECT_REGISTRY_DEV_INSTANCE=${spec.instance ?? "main"}`,
     "--collect",
     "--",
     spec.command,

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { createResult, createResultError, createResultErrorCode, type PromiseResult } from "#result"
 import type { Project } from "../project/Project.js"
 import type { ProjectPortRange } from "../project/projectPortNext.js"
@@ -7,6 +8,7 @@ import type { DevLeaseTracking } from "./DevLeaseTracking.js"
 import type { DevProcessRunner } from "./DevProcessRunner.js"
 import type { DevProjectFilesystem } from "./DevProjectFilesystem.js"
 import type { DevRoot } from "./DevRoot.js"
+import { devCheckoutDirectoryResolve } from "./devCheckoutDirectoryResolve.js"
 import { devCommandResolve } from "./devCommandResolve.js"
 import type { DevLeaseRecord } from "./devLeaseRecordSchema.js"
 import { devPortAllocate } from "./devPortAllocate.js"
@@ -35,6 +37,8 @@ export type DevLeaseUpUseCaseOptions = {
   /** Allowed dev roots; `projectsRoot` is the legacy all-users single root. */
   roots?: readonly DevRoot[]
   rootPath?: string
+  directory?: string
+  maxLeasesPerUser?: number
   projectsRoot?: string
   commandFilesystem?: DevProjectFilesystem
   command?: DevCommandOverride
@@ -175,6 +179,25 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
   const pathValue = options.pathValue ?? process.env.PATH ?? ""
   if (pathValue.trim() === "") return createResultError(op, "dev PATH is not configured")
 
+  const roots: readonly DevRoot[] =
+    options.roots ?? (options.projectsRoot === undefined ? [] : [{ path: options.projectsRoot }])
+  const directoryR = await devRootDirectoryResolve({
+    roots, user: options.user, project: options.name,
+    ...(options.rootPath === undefined ? {} : { rootPath: options.rootPath }),
+    ...(options.commandFilesystem === undefined ? {} : { filesystem: options.commandFilesystem }),
+  })
+  if (!directoryR.success) return directoryR
+  let userR: Awaited<ReturnType<DevLeaseUpUseCaseOptions["userResolve"]>>
+  try { userR = await options.userResolve(options.user) } catch { return createResultError(op, "dev user resolution is unavailable") }
+  if (!userR.success) return userR
+  const checkoutR = await devCheckoutDirectoryResolve({
+    ...(options.directory === undefined ? {} : { directory: options.directory }),
+    mainDirectory: directoryR.data.directory, uid: userR.data.uid,
+  })
+  if (!checkoutR.success) return checkoutR
+  const directory = checkoutR.data
+  const instance = directory === directoryR.data.directory ? "main" : `wt${createHash("sha256").update(directory).digest("hex").slice(0, 8)}`
+
   const stateR = await options.tracking.read()
   if (!stateR.success) return stateR
   const leases = stateR.data.leases
@@ -184,6 +207,7 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
     (lease) =>
       lease.projectKey.owner === options.user &&
       lease.projectKey.name === options.name &&
+      (lease.directory ?? directoryR.data.directory) === directory &&
       !leaseKeyMatch(lease, options.user, options.name, options.serviceId),
   )
   if (sibling !== undefined) {
@@ -194,7 +218,7 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
       "projects.conflict",
     )
   }
-  const existing = leases.find((lease) => leaseKeyMatch(lease, options.user, options.name, options.serviceId))
+  const existing = leases.find((lease) => leaseKeyMatch(lease, options.user, options.name, options.serviceId) && (lease.directory ?? directoryR.data.directory) === directory)
   let base = leases
   if (existing !== undefined) {
     const aliveR = await devUnitAlive({ runner: options.runner, unit: existing.unit })
@@ -213,6 +237,16 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
     if (!dropR.success) return dropR
   }
 
+  const maxLeases = options.maxLeasesPerUser ?? Number(process.env.PROJECT_REGISTRY_DEV_MAX_LEASES_PER_USER ?? 8)
+  if (!Number.isSafeInteger(maxLeases) || maxLeases < 1) return createResultError(op, "dev lease limit is invalid")
+  let liveCount = 0
+  for (const lease of base.filter((entry) => entry.projectKey.owner === options.user && now < entry.createdAt + entry.ttlMs)) {
+    const aliveR = await devUnitAlive({ runner: options.runner, unit: lease.unit })
+    if (!aliveR.success) return aliveR
+    if (aliveR.data) liveCount++
+  }
+  if (liveCount >= maxLeases) return createResultErrorCode(op, `dev lease limit ${maxLeases} reached; run dev down first`, "projects.conflict")
+
   const rowCommand = rowDevCommandFind(options.projects, options.user, options.name, options.serviceId)
   if (rowCommand.kind === "service-missing") {
     return createResultErrorCode(
@@ -221,16 +255,6 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
       "dev.not-found",
     )
   }
-  const roots: readonly DevRoot[] =
-    options.roots ?? (options.projectsRoot === undefined ? [] : [{ path: options.projectsRoot }])
-  const directoryR = await devRootDirectoryResolve({
-    roots,
-    user: options.user,
-    project: options.name,
-    ...(options.rootPath === undefined ? {} : { rootPath: options.rootPath }),
-    ...(options.commandFilesystem === undefined ? {} : { filesystem: options.commandFilesystem }),
-  })
-  if (!directoryR.success) return directoryR
   const socketsR = await devListeningSockets(options.runner)
   if (!socketsR.success) return socketsR
   const portR = devPortAllocate(
@@ -241,8 +265,8 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
   )
   if (!portR.success) return portR
   const commandR = await devCommandResolve({
-    directory: directoryR.data.directory,
-    projectsRoot: directoryR.data.root,
+    directory,
+    projectsRoot: directory === directoryR.data.directory ? directoryR.data.root : directory,
     ...(options.commandFilesystem === undefined ? {} : { filesystem: options.commandFilesystem }),
     ...(options.command === undefined ? {} : { override: options.command }),
     ...(rowCommand.kind === "command" ? { rowCommand: rowCommand.command } : {}),
@@ -255,20 +279,16 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
     user: options.user,
     project: options.name,
     ...(options.serviceId === undefined ? {} : { serviceId: options.serviceId }),
+    instance,
   })
   if (!unitR.success) return unitR
-  let userR: Awaited<ReturnType<DevLeaseUpUseCaseOptions["userResolve"]>>
-  try {
-    userR = await options.userResolve(options.user)
-  } catch {
-    return createResultError(op, "dev user resolution is unavailable")
-  }
-  if (!userR.success) return userR
 
   const lease: DevLeaseRecord = {
     projectKey: { owner: options.user, name: options.name },
     ...(options.serviceId === undefined ? {} : { serviceId: options.serviceId }),
     user: options.user,
+    directory,
+    instance,
     port: portR.data,
     unit: unitR.data,
     state: "starting",
@@ -290,7 +310,8 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
       unit: lease.unit,
       user: options.user,
       uid: userR.data.uid,
-      workingDirectory: directoryR.data.directory,
+      workingDirectory: directory,
+      instance,
       port: lease.port,
       pathValue,
       command: commandR.data.command,
