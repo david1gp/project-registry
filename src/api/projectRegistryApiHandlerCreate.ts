@@ -628,7 +628,14 @@ function devLeaseWithExpiry(lease: DevLeaseRecord): DevLeaseRecord & { expiresAt
   return { ...lease, expiresAt: lease.createdAt + lease.ttlMs }
 }
 
-type DevUpInput = { name: string; ttlMs?: number; serviceId?: string; rootPath?: string; directory?: string }
+type DevUpInput = {
+  name: string
+  ttlMs?: number
+  serviceId?: string
+  rootPath?: string
+  directory?: string
+  directoryExplicit?: boolean
+}
 
 function devUpInputParse(input: unknown): Result<DevUpInput> {
   const op = "projectRegistryApiDevUpInputParse"
@@ -674,6 +681,11 @@ function devUpInputParse(input: unknown): Result<DevUpInput> {
       return createResultErrorCode(op, "Dev directory must be an absolute path.", "request.invalid")
     }
     parsed.directory = directory
+  }
+  if (record?.directoryExplicit !== undefined) {
+    if (typeof record.directoryExplicit !== "boolean")
+      return createResultErrorCode(op, "Invalid directory selection.", "request.invalid")
+    parsed.directoryExplicit = record.directoryExplicit
   }
   return createResult(parsed)
 }
@@ -1424,6 +1436,7 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
           ...(inputR.data.serviceId === undefined ? {} : { serviceId: inputR.data.serviceId }),
           ...(inputR.data.rootPath === undefined ? {} : { rootPath: inputR.data.rootPath }),
           ...(inputR.data.directory === undefined ? {} : { directory: inputR.data.directory }),
+          ...(inputR.data.directoryExplicit === undefined ? {} : { directoryExplicit: inputR.data.directoryExplicit }),
           projects: snapshotR.data.projects,
           ...(useCaseOptions.portRange === undefined ? {} : { portRange: useCaseOptions.portRange }),
           tracking: options.dev.tracking,
@@ -1468,9 +1481,11 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
       const downUrl = new URL(request.url)
       const directory = downUrl.searchParams.get("directory")
       const all = downUrl.searchParams.get("all")
+      const directoryExplicit = downUrl.searchParams.get("directoryExplicit")
       if (
         (directory !== null && (!directory.startsWith("/") || directory.length > 4096 || directory.includes("\0"))) ||
-        (all !== null && all !== "true" && all !== "false")
+        (all !== null && all !== "true" && all !== "false") ||
+        (directoryExplicit !== null && directoryExplicit !== "true" && directoryExplicit !== "false")
       ) {
         return resultErrorResponse(
           createResultErrorCode("projectRegistryApiDevDown", "Invalid dev down selection.", "request.invalid"),
@@ -1478,8 +1493,21 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
           "projects",
         )
       }
+      let uid: number | undefined
+      if (directoryExplicit === "true") {
+        if (options.dev.userResolve === undefined)
+          return resultErrorResponse(
+            createResultError("projectRegistryApiDevDown", "Dev user resolution is unavailable."),
+            false,
+            "projects",
+          )
+        const userR = await options.dev.userResolve(owner)
+        if (!userR.success) return resultErrorResponse(userR, false, "projects")
+        uid = userR.data.uid
+      }
       const downR = await devLeaseDownUseCase({
         user: owner,
+        ...(uid === undefined ? {} : { uid, directoryExplicit: true }),
         name: route.name,
         ...(directory === null ? {} : { directory }),
         ...(all === null ? {} : { all: all === "true" }),

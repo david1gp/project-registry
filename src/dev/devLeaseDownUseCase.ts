@@ -8,6 +8,7 @@ import { devLeaseDirectoriesResolve } from "./devLeaseDirectoriesResolve.js"
 import type { DevProcessRunner } from "./DevProcessRunner.js"
 import { devLeaseCleanup } from "./devLeaseCleanup.js"
 import { devLeaseExclusive } from "./devLeaseExclusive.js"
+import { devCheckoutRootResolve } from "./devCheckoutRootResolve.js"
 
 export type DevLeaseDownResult = {
   project: string
@@ -22,6 +23,8 @@ export function devLeaseDownUseCase(options: {
   name: string
   serviceId?: string
   directory?: string
+  directoryExplicit?: boolean
+  uid?: number
   all?: boolean
   roots?: readonly DevRoot[]
   filesystem?: DevProjectFilesystem
@@ -41,6 +44,8 @@ async function downInternal(
     name: string
     serviceId?: string
     directory?: string
+    directoryExplicit?: boolean
+    uid?: number
     all?: boolean
     roots?: readonly DevRoot[]
     filesystem?: DevProjectFilesystem
@@ -54,6 +59,20 @@ async function downInternal(
   }
   if (typeof options.user !== "string" || typeof options.name !== "string") {
     return createResultError(op, "dev down options are invalid")
+  }
+  if (options.directoryExplicit) {
+    if (options.uid === undefined || options.directory === undefined)
+      return createResultError(op, "dev directory validation is unavailable")
+    const checkoutR = await devCheckoutRootResolve({
+      roots: options.roots ?? [],
+      user: options.user,
+      project: options.name,
+      uid: options.uid,
+      directory: options.directory,
+      directoryExplicit: true,
+      ...(options.filesystem === undefined ? {} : { filesystem: options.filesystem }),
+    })
+    if (!checkoutR.success) return checkoutR
   }
   const stateR = await options.tracking.read()
   if (!stateR.success) return stateR
@@ -109,5 +128,11 @@ async function downInternal(
     leases: leases.filter((lease) => !selected.includes(lease)),
   })
   if (!writeR.success) return writeR
-  return createResult({ project: options.name, owner: options.user, stopped: true, directory: selected[0]?.directory ?? "unknown", instance: selected[0]?.instance ?? "main" })
+  return createResult({
+    project: options.name,
+    owner: options.user,
+    stopped: true,
+    directory: selected[0]?.directory ?? "unknown",
+    instance: selected[0]?.instance ?? "main",
+  })
 }

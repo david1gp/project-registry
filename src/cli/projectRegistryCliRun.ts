@@ -439,6 +439,7 @@ async function commandRequest(
           body: {
             project: command.name,
             directory,
+            ...(command.directory === undefined ? {} : { directoryExplicit: true }),
             ...(command.ttlMs === undefined ? {} : { ttlMs: command.ttlMs }),
             ...(command.service === undefined ? {} : { service: command.service }),
             ...(command.root === undefined ? {} : { root: command.root }),
@@ -447,17 +448,23 @@ async function commandRequest(
         requestFetch,
       )
       if (command.directory !== undefined && result.success && !devResponseHasCheckout(result.data))
-        return createResultError("projectRegistryCliRun", "project-registry daemon is outdated; update and restart it before using --dir")
+        return createResultError(
+          "projectRegistryCliRun",
+          "project-registry daemon is outdated; update and restart it before using --dir",
+        )
       return result
     }
     const result = await projectRegistryCliRequest(
       socketPath,
-      `/api/v1/users/${ownerPath}/dev/${encodeURIComponent(command.name)}?${new URLSearchParams({ directory, ...(command.all ? { all: "true" } : {}) })}`,
+      `/api/v1/users/${ownerPath}/dev/${encodeURIComponent(command.name)}?${new URLSearchParams({ directory, ...(command.directory === undefined ? {} : { directoryExplicit: "true" }), ...(command.all ? { all: "true" } : {}) })}`,
       { method: "DELETE" },
       requestFetch,
     )
     if ((command.directory !== undefined || command.all) && result.success && !devResponseHasCheckout(result.data))
-      return createResultError("projectRegistryCliRun", "project-registry daemon is outdated; update and restart it before using --dir or --all")
+      return createResultError(
+        "projectRegistryCliRun",
+        "project-registry daemon is outdated; update and restart it before using --dir or --all",
+      )
     return result
   }
 

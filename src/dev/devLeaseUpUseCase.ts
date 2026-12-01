@@ -38,6 +38,7 @@ export type DevLeaseUpUseCaseOptions = {
   roots?: readonly DevRoot[]
   rootPath?: string
   directory?: string
+  directoryExplicit?: boolean
   maxLeasesPerUser?: number
   projectsRoot?: string
   commandFilesystem?: DevProjectFilesystem
@@ -195,6 +196,7 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
     uid: userR.data.uid,
     ...(options.rootPath === undefined ? {} : { rootPath: options.rootPath }),
     ...(options.directory === undefined ? {} : { directory: options.directory }),
+    ...(options.directoryExplicit === undefined ? {} : { directoryExplicit: options.directoryExplicit }),
     ...(options.commandFilesystem === undefined ? {} : { filesystem: options.commandFilesystem }),
   })
   if (!directoryR.success) return directoryR
@@ -211,9 +213,13 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
 
   // Prune stale sibling services before deciding whether they conflict.
   for (const lease of [...leases]) {
-    if (lease.projectKey.owner !== options.user || lease.projectKey.name !== options.name ||
+    if (
+      lease.projectKey.owner !== options.user ||
+      lease.projectKey.name !== options.name ||
       (lease.directory ?? directoryR.data.directory) !== directory ||
-      leaseKeyMatch(lease, options.user, options.name, options.serviceId)) continue
+      leaseKeyMatch(lease, options.user, options.name, options.serviceId)
+    )
+      continue
     const aliveR = await devUnitAlive({ runner: options.runner, unit: lease.unit })
     if (!aliveR.success) return aliveR
     if (aliveR.data && now < lease.createdAt + lease.ttlMs && lease.state !== "stopping") continue
@@ -324,7 +330,11 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
   })
   if (!unitR.success) return unitR
   if (base.some((entry) => entry.unit === unitR.data)) {
-    return createResultErrorCode(op, `dev unit ${unitR.data} is already in use; run dev down first`, "projects.conflict")
+    return createResultErrorCode(
+      op,
+      `dev unit ${unitR.data} is already in use; run dev down first`,
+      "projects.conflict",
+    )
   }
 
   const lease: DevLeaseRecord = {

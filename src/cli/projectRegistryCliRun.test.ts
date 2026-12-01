@@ -202,7 +202,7 @@ describe("projectRegistryCliRun", () => {
       },
       { path: "/api/v1/users/david/dev", method: "GET", body: undefined },
       {
-        path: `/api/v1/users/david/dev/site?${new URLSearchParams({ directory: cwd, all: "true" })}`,
+        path: `/api/v1/users/david/dev/site?${new URLSearchParams({ directory: cwd, directoryExplicit: "true", all: "true" })}`,
         method: "DELETE",
         body: undefined,
       },
@@ -219,7 +219,8 @@ describe("projectRegistryCliRun", () => {
     const options = {
       environment: { USER: "david" },
       stderr: (text: string) => errors.push(text),
-      requestFetch: async () => Response.json({ success: true, data: { project: "site", owner: "david", stopped: true } }),
+      requestFetch: async () =>
+        Response.json({ success: true, data: { project: "site", owner: "david", stopped: true } }),
     }
     expect(await projectRegistryCliRun(["dev", "up", "site", "--dir", "."], options)).toBe(1)
     expect(await projectRegistryCliRun(["dev", "down", "site", "--all"], options)).toBe(1)
@@ -262,7 +263,7 @@ describe("projectRegistryCliRun", () => {
     expect(await projectRegistryCliRun(["dev", "up", "site", "--dir", ".."], options)).toBe(0)
     expect(await projectRegistryCliRun(["dev", "ls"], options)).toBe(0)
     expect(await projectRegistryCliRun(["dev", "down", "site"], options)).toBe(0)
-    expect(requests[0]?.body).toEqual({ project: "site", directory: parent })
+    expect(requests[0]?.body).toEqual({ project: "site", directory: parent, directoryExplicit: true })
     expect(requests[2]?.url.searchParams.get("directory")).toBe(cwd)
     expect(outputs[0]).toContain(`DEV_DIR=${parent}\n`)
     expect(outputs[1]).toContain(`wt12345678\t${parent}\n`)
