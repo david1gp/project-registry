@@ -20,7 +20,6 @@ function lease(name: string, port: number, owner = "tim"): DevLeaseRecord {
     user: owner,
     port,
     unit: `dev-${owner}-${name}.service`,
-    hostname: `${owner}-${name}.wonder1.de`,
     state: "active",
     ttlMs: 14_400_000,
     lastSeenAt: 1_700_000_000_000,

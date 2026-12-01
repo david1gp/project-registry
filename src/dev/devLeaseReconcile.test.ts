@@ -27,7 +27,6 @@ function leaseCreate(overrides: Partial<DevLeaseRecord> & { name: string }): Dev
     user: "tim",
     port: 4400,
     unit: `dev-tim-${name}.service`,
-    hostname: `tim-${name}.wonder1.de`,
     state: "active",
     ttlMs: 14_400_000,
     lastSeenAt: 5_000,
@@ -53,89 +52,90 @@ function runnerCreate(calls: RunnerCall[], aliveUnits: readonly string[]): DevPr
 }
 
 describe("devLeaseReconcile", () => {
-  test("default reconciliation keeps idle live leases and activates a live starting lease", async () => {
+  test("default reconciliation keeps unexpired live leases and activates a live starting lease", async () => {
     const calls: RunnerCall[] = []
     const tracking = trackingCreate([
-      leaseCreate({ name: "old", lastSeenAt: 0, ttlMs: 1000 }),
-      leaseCreate({ name: "starting", state: "starting", lastSeenAt: 0, ttlMs: 1000 }),
+      leaseCreate({ name: "old", createdAt: 4_500, lastSeenAt: 0, ttlMs: 1000 }),
+      leaseCreate({ name: "starting", state: "starting", createdAt: 4_500, lastSeenAt: 0, ttlMs: 1000 }),
     ])
     const result = await devLeaseReconcile({
       tracking,
       runner: runnerCreate(calls, ["dev-tim-old.service", "dev-tim-starting.service"]),
       clock: () => 5000,
     })
-    expect(result).toEqual({ success: true, data: { changed: true, removed: 0, activated: 1, touched: 0 } })
+    expect(result).toEqual({ success: true, data: { changed: true, removed: 0, activated: 1, swept: 0 } })
     expect(tracking.state.leases.map((lease) => lease.state)).toEqual(["active", "active"])
     expect(calls.some((call) => call.args[0] === "stop")).toBe(false)
   })
 
-  test("expires an idle lease but keeps a recently touched one", async () => {
+  test("expires a lease past its hard TTL even with a fresh lastSeenAt", async () => {
     const calls: RunnerCall[] = []
     const tracking = trackingCreate([
-      leaseCreate({ name: "alt", lastSeenAt: 0, ttlMs: 1_000 }),
-      leaseCreate({ name: "neu", lastSeenAt: 4_999, ttlMs: 1_000 }),
+      leaseCreate({ name: "alt", createdAt: 0, lastSeenAt: 4_999, ttlMs: 1_000 }),
+      leaseCreate({ name: "neu", createdAt: 4_500, lastSeenAt: 4_999, ttlMs: 1_000 }),
     ])
-    let regenerations = 0
     const result = await devLeaseReconcile({
-      idleExpiryEnabled: true,
+      expiryEnabled: true,
       tracking,
       runner: runnerCreate(calls, ["dev-tim-alt.service", "dev-tim-neu.service"]),
       clock: () => 5_000,
-      regenerate: async () => {
-        regenerations += 1
-        return createResult({ revision: "r", changed: true, applied: true, attempts: 1 })
-      },
     })
 
-    expect(result).toEqual({ success: true, data: { changed: true, removed: 1, activated: 0, touched: 0 } })
+    expect(result).toEqual({ success: true, data: { changed: true, removed: 1, activated: 0, swept: 0 } })
     expect(tracking.state.leases.map((lease) => lease.projectKey.name)).toEqual(["neu"])
     expect(calls).toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-alt.service"] })
     expect(calls).not.toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-neu.service"] })
-    expect(regenerations).toBe(1)
   })
 
-  test("a lease exactly at its ttl is kept; one millisecond past is dropped", async () => {
-    const at = trackingCreate([leaseCreate({ name: "rand", lastSeenAt: 4_000, ttlMs: 1_000 })])
+  test("a lease one millisecond before its hard expiry is kept; at expiry it is dropped", async () => {
+    const before = trackingCreate([leaseCreate({ name: "rand", createdAt: 4_000, lastSeenAt: 4_999, ttlMs: 1_000 })])
+    const beforeResult = await devLeaseReconcile({
+      expiryEnabled: true,
+      tracking: before,
+      runner: runnerCreate([], ["dev-tim-rand.service"]),
+      clock: () => 4_999,
+    })
+    expect(beforeResult).toEqual({ success: true, data: { changed: false, removed: 0, activated: 0, swept: 0 } })
+    expect(before.state.leases).toHaveLength(1)
+
+    const at = trackingCreate([leaseCreate({ name: "rand", createdAt: 4_000, lastSeenAt: 4_999, ttlMs: 1_000 })])
     const atResult = await devLeaseReconcile({
-      idleExpiryEnabled: true,
+      expiryEnabled: true,
       tracking: at,
       runner: runnerCreate([], ["dev-tim-rand.service"]),
       clock: () => 5_000,
-      regenerate: async () => createResult({ revision: "r", changed: false, applied: true, attempts: 0 }),
     })
-    expect(atResult).toEqual({ success: true, data: { changed: false, removed: 0, activated: 0, touched: 0 } })
-    expect(at.state.leases).toHaveLength(1)
+    expect(atResult).toEqual({ success: true, data: { changed: true, removed: 1, activated: 0, swept: 0 } })
+    expect(at.state.leases).toEqual([])
+  })
 
-    const past = trackingCreate([leaseCreate({ name: "rand", lastSeenAt: 3_999, ttlMs: 1_000 })])
-    const pastResult = await devLeaseReconcile({
-      idleExpiryEnabled: true,
-      tracking: past,
-      runner: runnerCreate([], ["dev-tim-rand.service"]),
+  test("an explicitly disabled expiry keeps a hard-expired lease", async () => {
+    const calls: RunnerCall[] = []
+    const tracking = trackingCreate([leaseCreate({ name: "alt", createdAt: 0, lastSeenAt: 4_999, ttlMs: 1_000 })])
+    const before = tracking.state
+    const result = await devLeaseReconcile({
+      expiryEnabled: false,
+      tracking,
+      runner: runnerCreate(calls, ["dev-tim-alt.service"]),
       clock: () => 5_000,
-      regenerate: async () => createResult({ revision: "r", changed: true, applied: true, attempts: 1 }),
     })
-    expect(pastResult).toEqual({ success: true, data: { changed: true, removed: 1, activated: 0, touched: 0 } })
-    expect(past.state.leases).toEqual([])
+    expect(result).toEqual({ success: true, data: { changed: false, removed: 0, activated: 0, swept: 0 } })
+    expect(tracking.state).toBe(before)
+    expect(calls.some((call) => call.args[0] === "stop")).toBe(false)
   })
 
   test("drops a dead unit even when the lease is fresh", async () => {
     const calls: RunnerCall[] = []
     const tracking = trackingCreate([leaseCreate({ name: "akademie", lastSeenAt: 5_000 })])
-    let regenerations = 0
     const result = await devLeaseReconcile({
       tracking,
       runner: runnerCreate(calls, []),
       clock: () => 5_000,
-      regenerate: async () => {
-        regenerations += 1
-        return createResult({ revision: "r", changed: true, applied: true, attempts: 1 })
-      },
     })
 
-    expect(result).toEqual({ success: true, data: { changed: true, removed: 1, activated: 0, touched: 0 } })
+    expect(result).toEqual({ success: true, data: { changed: true, removed: 1, activated: 0, swept: 0 } })
     expect(tracking.state.leases).toEqual([])
     expect(calls).toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-akademie.service"] })
-    expect(regenerations).toBe(1)
   })
 
   test("activates a live starting lease left behind by a crashed up", async () => {
@@ -144,10 +144,9 @@ describe("devLeaseReconcile", () => {
       tracking,
       runner: runnerCreate([], ["dev-tim-akademie.service"]),
       clock: () => 6_000,
-      regenerate: async () => createResult({ revision: "r", changed: true, applied: true, attempts: 1 }),
     })
 
-    expect(result).toEqual({ success: true, data: { changed: true, removed: 0, activated: 1, touched: 0 } })
+    expect(result).toEqual({ success: true, data: { changed: true, removed: 0, activated: 1, swept: 0 } })
     expect(tracking.state.leases[0]).toMatchObject({ state: "active", lastSeenAt: 6_000 })
   })
 
@@ -158,32 +157,25 @@ describe("devLeaseReconcile", () => {
       tracking,
       runner: runnerCreate(calls, ["dev-tim-akademie.service"]),
       clock: () => 5_000,
-      regenerate: async () => createResult({ revision: "r", changed: true, applied: true, attempts: 1 }),
     })
 
-    expect(result).toEqual({ success: true, data: { changed: true, removed: 1, activated: 0, touched: 0 } })
+    expect(result).toEqual({ success: true, data: { changed: true, removed: 1, activated: 0, swept: 0 } })
     expect(tracking.state.leases).toEqual([])
     expect(calls).toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-akademie.service"] })
   })
 
-  test("a steady state with live fresh leases writes and regenerates nothing", async () => {
+  test("a steady state with live fresh leases writes nothing", async () => {
     const calls: RunnerCall[] = []
     const tracking = trackingCreate([leaseCreate({ name: "akademie", lastSeenAt: 5_000 })])
-    let regenerations = 0
     const before = tracking.state
     const result = await devLeaseReconcile({
       tracking,
       runner: runnerCreate(calls, ["dev-tim-akademie.service"]),
       clock: () => 5_000,
-      regenerate: async () => {
-        regenerations += 1
-        return createResult({ revision: "r", changed: false, applied: true, attempts: 0 })
-      },
     })
 
-    expect(result).toEqual({ success: true, data: { changed: false, removed: 0, activated: 0, touched: 0 } })
+    expect(result).toEqual({ success: true, data: { changed: false, removed: 0, activated: 0, swept: 0 } })
     expect(tracking.state).toBe(before)
-    expect(regenerations).toBe(0)
     expect(calls.some((call) => call.args[0] === "stop")).toBe(false)
   })
 
@@ -200,78 +192,59 @@ describe("devLeaseReconcile", () => {
     expect(tracking.state.leases).toHaveLength(1)
   })
 
-  test("observed HTTP activity keeps an otherwise idle lease without regenerating Caddy", async () => {
-    const tracking = trackingCreate([leaseCreate({ name: "akademie", lastSeenAt: 0, ttlMs: 1_000 })])
-    let regenerations = 0
-    const result = await devLeaseReconcile({
-      tracking,
-      runner: runnerCreate([], ["dev-tim-akademie.service"]),
-      clock: () => 5_000,
-      regenerate: async () => {
-        regenerations += 1
-        return createResult({ revision: "r", changed: true, applied: true, attempts: 1 })
-      },
-      activity: { hostsCurrent: async () => [{ host: "tim-akademie.wonder1.de", seenAt: 5_000 }] },
-    })
-
-    expect(result).toEqual({ success: true, data: { changed: true, removed: 0, activated: 0, touched: 1 } })
-    expect(tracking.state.leases).toHaveLength(1)
-    expect(tracking.state.leases[0]?.lastSeenAt).toBe(5_000)
-    expect(regenerations).toBe(0)
-  })
-
-  test("activity for an unknown hostname writes and regenerates nothing", async () => {
-    const tracking = trackingCreate([leaseCreate({ name: "akademie", lastSeenAt: 5_000 })])
-    let regenerations = 0
-    const before = tracking.state
-    const result = await devLeaseReconcile({
-      tracking,
-      runner: runnerCreate([], ["dev-tim-akademie.service"]),
-      clock: () => 5_000,
-      regenerate: async () => {
-        regenerations += 1
-        return createResult({ revision: "r", changed: false, applied: true, attempts: 0 })
-      },
-      activity: { hostsCurrent: async () => [{ host: "tim-werkstatt.wonder1.de", seenAt: 5_000 }] },
-    })
-
-    expect(result).toEqual({ success: true, data: { changed: false, removed: 0, activated: 0, touched: 0 } })
-    expect(tracking.state).toBe(before)
-    expect(regenerations).toBe(0)
-  })
-
-  test("a failing activity source degrades to TTL expiry instead of pinning the lease", async () => {
+  test("sweeps an untracked registry-shaped unit without touching tracked leases", async () => {
     const calls: RunnerCall[] = []
-    const tracking = trackingCreate([leaseCreate({ name: "akademie", lastSeenAt: 0, ttlMs: 1_000 })])
+    const tracking = trackingCreate([leaseCreate({ name: "akademie", lastSeenAt: 5_000 })])
+    const runner: DevProcessRunner = async (command, args, input) => {
+      calls.push({ command, args })
+      void input
+      if (command === "systemctl" && args[0] === "is-active")
+        return createResult({ exitCode: 0, stdout: "active\n", stderr: "" })
+      if (command === "systemctl" && args[0] === "list-units") {
+        return createResult({
+          exitCode: 0,
+          stdout:
+            "dev-tim-akademie.service                loaded active running tracked lease\n" +
+            "dev-tim-orphan.service                  loaded failed failed crashed up leftover\n" +
+            "dev-tim-akademie--api.service           loaded failed failed stale service unit\n" +
+            "dev-hugepages.mount                     loaded active mounted hugepages\n" +
+            "some-other.service                      loaded active running foreign\n",
+          stderr: "",
+        })
+      }
+      return createResult({ exitCode: 0, stdout: "", stderr: "" })
+    }
     const result = await devLeaseReconcile({
-      idleExpiryEnabled: true,
       tracking,
-      runner: runnerCreate(calls, ["dev-tim-akademie.service"]),
+      runner,
       clock: () => 5_000,
-      regenerate: async () => createResult({ revision: "r", changed: true, applied: true, attempts: 1 }),
-      activity: {
-        hostsCurrent: async () => {
-          throw new Error("log unreadable")
-        },
-      },
     })
 
-    expect(result).toEqual({ success: true, data: { changed: true, removed: 1, activated: 0, touched: 0 } })
-    expect(tracking.state.leases).toEqual([])
-    expect(calls).toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-akademie.service"] })
+    expect(result).toEqual({ success: true, data: { changed: false, removed: 0, activated: 0, swept: 2 } })
+    expect(tracking.state.leases).toHaveLength(1)
+    expect(calls).toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-orphan.service"] })
+    expect(calls).toContainEqual({ command: "systemctl", args: ["reset-failed", "dev-tim-orphan.service"] })
+    expect(calls).toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-akademie--api.service"] })
+    expect(calls).not.toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-akademie.service"] })
+    expect(calls.some((call) => call.args[1] === "dev-hugepages.mount" || call.args[1] === "some-other.service")).toBe(
+      false,
+    )
   })
 
-  test("traffic does not count as a touch for a starting lease", async () => {
-    const tracking = trackingCreate([leaseCreate({ name: "akademie", state: "starting", lastSeenAt: 5_000 })])
-    const result = await devLeaseReconcile({
-      tracking,
-      runner: runnerCreate([], ["dev-tim-akademie.service"]),
-      clock: () => 6_000,
-      regenerate: async () => createResult({ revision: "r", changed: true, applied: true, attempts: 1 }),
-      activity: { hostsCurrent: async () => [{ host: "tim-akademie.wonder1.de", seenAt: 6_000 }] },
-    })
+  test("an unreadable unit list sweeps nothing and keeps the tick successful", async () => {
+    const tracking = trackingCreate([leaseCreate({ name: "akademie", lastSeenAt: 5_000 })])
+    const runner: DevProcessRunner = async (command, args, input) => {
+      void input
+      if (command === "systemctl" && args[0] === "is-active")
+        return createResult({ exitCode: 0, stdout: "active\n", stderr: "" })
+      if (command === "systemctl" && args[0] === "list-units") {
+        return { success: false as const, op: "test", errorMessage: "transport down" }
+      }
+      return createResult({ exitCode: 0, stdout: "", stderr: "" })
+    }
+    const result = await devLeaseReconcile({ tracking, runner, clock: () => 5_000 })
 
-    expect(result).toEqual({ success: true, data: { changed: true, removed: 0, activated: 1, touched: 0 } })
-    expect(tracking.state.leases[0]).toMatchObject({ state: "active", lastSeenAt: 6_000 })
+    expect(result).toEqual({ success: true, data: { changed: false, removed: 0, activated: 0, swept: 0 } })
+    expect(tracking.state.leases).toHaveLength(1)
   })
 })

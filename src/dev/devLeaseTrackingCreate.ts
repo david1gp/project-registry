@@ -13,12 +13,9 @@ function missingFile(error: unknown): boolean {
 }
 
 function stateIsUnique(state: DevLeaseTrackingState): boolean {
-  const hostnames = new Set<string>()
   const projectKeys = new Set<string>()
   const ports = new Set<number>()
   for (const lease of state.leases) {
-    if (hostnames.has(lease.hostname)) return false
-    hostnames.add(lease.hostname)
     const projectKeyValue = `${lease.projectKey.owner}\0${lease.projectKey.name}`
     if (projectKeys.has(projectKeyValue)) return false
     projectKeys.add(projectKeyValue)

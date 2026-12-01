@@ -7,7 +7,6 @@ export type DevUnitStartSpec = {
   uid: number
   workingDirectory: string
   port: number
-  hostname: string
   pathValue: string
   command: string
   args: readonly string[]
@@ -26,8 +25,6 @@ function specIsValid(spec: DevUnitStartSpec): boolean {
     Number.isInteger(spec.port) &&
     spec.port >= 1 &&
     spec.port <= 65535 &&
-    typeof spec.hostname === "string" &&
-    spec.hostname.length > 0 &&
     typeof spec.pathValue === "string" &&
     spec.pathValue.length > 0 &&
     typeof spec.command === "string" &&
@@ -43,12 +40,10 @@ function specIsValid(spec: DevUnitStartSpec): boolean {
  * so per-user slice caps apply and the process never runs as root), with a
  * minimal allowlisted environment: the daemon environment is never inherited
  * wholesale (it holds credential paths). The served command must bind the
- * allocated loopback port via PORT; HOST pins loopback and DEV_URL carries
- * the public hostname for e2e use. `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS`
- * (read by Vite's server config resolver, verified in vite 8.3) admits the
- * lease hostname through Vite's Host-header check without project
- * `allowedHosts` edits; other tools ignore it. Argv arrays only, never shell
- * strings.
+ * allocated loopback port via PORT; HOST pins loopback (127.0.0.1) and
+ * DEV_URL carries the localhost URL for e2e use. Localhost-only: there is no
+ * lease hostname, no Host-header allowlisting is needed, and no Caddy route
+ * or DNS entry is created. Argv arrays only, never shell strings.
  */
 export function devUnitStart(options: {
   runner: DevProcessRunner
@@ -80,8 +75,7 @@ async function startInternal(
     `--setenv=HOME=/home/${spec.user}`,
     `--setenv=PORT=${spec.port}`,
     "--setenv=HOST=127.0.0.1",
-    `--setenv=DEV_URL=https://${spec.hostname}`,
-    `--setenv=__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=${spec.hostname}`,
+    `--setenv=DEV_URL=http://127.0.0.1:${spec.port}`,
     "--collect",
     "--",
     spec.command,

@@ -25,7 +25,6 @@ function leaseState(port: number, name: string): DevLeaseTrackingState {
         user: "tim",
         port,
         unit: `dev-tim-${name}.service`,
-        hostname: `tim-${name}.wonder1.de`,
         state: "active",
         ttlMs: 14_400_000,
         lastSeenAt: 1_700_000_000_000,
@@ -98,7 +97,7 @@ describe("devLeaseTrackingCreate", () => {
     expect(JSON.stringify(result)).not.toContain("token")
   })
 
-  test("rejects duplicate hostnames on write", async () => {
+  test("rejects duplicate project keys on write", async () => {
     const location = await temporaryPath()
     const trackerR = devLeaseTrackingCreate({
       path: location.path,
@@ -110,6 +109,30 @@ describe("devLeaseTrackingCreate", () => {
     const duplicated = leaseState(4300, "akademie")
     duplicated.leases.push({ ...duplicated.leases[0]!, port: 4301 })
     await expect(trackerR.data.write(duplicated)).resolves.toMatchObject({ success: false })
+  })
+
+  test("reads a legacy state file that still contains hostnames", async () => {
+    const location = await temporaryPath()
+    await writeFile(
+      location.path,
+      JSON.stringify({
+        version: 1,
+        leases: [{ ...leaseState(4300, "akademie").leases[0]!, hostname: "tim-akademie.wonder1.de" }],
+      }),
+    )
+    const trackerR = devLeaseTrackingCreate({
+      path: location.path,
+      filesystem: devLeaseTrackingFilesystemDefault(),
+    })
+    expect(trackerR.success).toBe(true)
+    if (!trackerR.success) return
+
+    const result = await trackerR.data.read()
+    expect(result.success).toBe(true)
+    if (!result.success) return
+    expect(result.data.leases).toHaveLength(1)
+    expect(result.data.leases[0]).not.toHaveProperty("hostname")
+    expect(result.data.leases[0]).toMatchObject({ port: 4300, unit: "dev-tim-akademie.service" })
   })
 
   test("applies concurrent writes in call order", async () => {

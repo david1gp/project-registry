@@ -25,7 +25,6 @@ const spec = {
   uid: 1002,
   workingDirectory: "/projects/akademie",
   port: 4400,
-  hostname: "tim-akademie.wonder1.de",
   pathValue: "/usr/local/bin:/usr/bin",
   command: "bun",
   args: ["run", "dev"],
@@ -53,8 +52,7 @@ describe("devUnitStart", () => {
       "--setenv=HOME=/home/tim",
       "--setenv=PORT=4400",
       "--setenv=HOST=127.0.0.1",
-      "--setenv=DEV_URL=https://tim-akademie.wonder1.de",
-      "--setenv=__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=tim-akademie.wonder1.de",
+      "--setenv=DEV_URL=http://127.0.0.1:4400",
       "--collect",
       "--",
       "bun",
@@ -68,7 +66,7 @@ describe("devUnitStart", () => {
     await devUnitStart({ runner: runnerCreate(calls), spec: { ...spec, pathValue: "/x" } })
 
     const env = calls[0]!.args.filter((entry) => entry.startsWith("--setenv="))
-    expect(env).toHaveLength(6)
+    expect(env).toHaveLength(5)
     expect(env.join(" ")).not.toContain("CLOUDFLARE")
     expect(env.join(" ")).not.toContain("TOKEN")
   })

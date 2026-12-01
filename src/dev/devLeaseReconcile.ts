@@ -1,46 +1,47 @@
 import { createResult, createResultError, type PromiseResult } from "#result"
-import type { CaddyApplicationResult } from "../caddy/CaddyApplicationResult.js"
-import type { DevLeaseActivitySource } from "./DevLeaseActivitySource.js"
 import type { DevLeaseTracking } from "./DevLeaseTracking.js"
 import type { DevProcessRunner } from "./DevProcessRunner.js"
-import { devLeaseActivityTouch } from "./devLeaseActivityTouch.js"
+import { devLeaseCleanup } from "./devLeaseCleanup.js"
 import { devUnitAlive } from "./devUnitAlive.js"
-import { devUnitStop } from "./devUnitStop.js"
+import { devUnitList } from "./devUnitList.js"
+import { devUnitNameMatch } from "./devUnitNameMatch.js"
 
 export type DevLeaseReconcileResult = {
   changed: boolean
   removed: number
   activated: number
-  touched: number
+  swept: number
 }
 
 /**
- * Single reaper + startup-reconcile tick. Observed HTTP activity (an
- * optional injected source over the shared dev-lease access log) touches
- * active leases first; then, for every tracked lease in order: a `stopping`
- * leftover or a dead unit is stopped (best-effort) and dropped; an alive
- * lease idle longer than its ttlMs is stopped and dropped only when idle
- * expiry is explicitly enabled; an alive
- * non-active lease is marked active. Active, alive, fresh leases are kept
- * untouched.
+ * Single reaper + startup-reconcile tick. Localhost-only: leases have no
+ * hostname, no Caddy route, and no access log, so there is no activity
+ * signal and no Caddy regenerate. For every tracked lease in order: a
+ * `stopping` leftover or a dead unit is stopped (best-effort) and dropped;
+ * an alive lease at or past its hard expiry (`createdAt + ttlMs`) is
+ * stopped and dropped when expiry is enabled (the default); an alive
+ * non-active lease is marked active. Active, alive, unexpired leases are
+ * kept untouched.
  *
- * Persists whenever anything changed (expiry, activation, or touch) but
- * triggers Caddy regenerate only when the route set changed (expiry or
- * activation): a touch changes no route. The steady state without activity
- * stays write-free (this also keeps concurrent `up` read-modify-write
- * interleaves narrow). Without an activity source the tick behaves exactly
- * as before: only an idempotent `up` refreshes lastSeenAt.
+ * Expiry is hard: idempotent `up` re-runs never move `createdAt`, so
+ * `lastSeenAt` never affects expiry. Persists only when something changed
+ * (expiry or activation). The steady state stays write-free (this also
+ * keeps concurrent `up` read-modify-write interleaves narrow).
  *
- * A failing activity source yields zero observations for that tick, so a
- * broken reader degrades to TTL expiry when expiry is enabled.
+ * Every tick also sweeps orphaned dev units: loaded registry-shaped
+ * (`dev-<user>-<project>[--<service>].service`) units with no tracked lease
+ * are stopped and reset best-effort (reported as `swept`, no tracking
+ * write). Cleanup is `stop` + `reset-failed` only — the registry starts
+ * transient units (`systemd-run --collect`), so there are no unit files or
+ * drop-ins to remove and no `daemon-reload` to run; unit output goes to the
+ * journal, so there are no lease log files either (the journal is never
+ * vacuumed).
  */
 export function devLeaseReconcile(options: {
   tracking: DevLeaseTracking
   runner: DevProcessRunner
   clock?: () => number
-  idleExpiryEnabled?: boolean
-  regenerate?: () => PromiseResult<CaddyApplicationResult>
-  activity?: DevLeaseActivitySource
+  expiryEnabled?: boolean
 }): PromiseResult<DevLeaseReconcileResult> {
   const op = "devLeaseReconcile"
   if (typeof options !== "object" || options === null) {
@@ -54,54 +55,37 @@ async function reconcileInternal(
     tracking: DevLeaseTracking
     runner: DevProcessRunner
     clock?: () => number
-    idleExpiryEnabled?: boolean
-    regenerate?: () => PromiseResult<CaddyApplicationResult>
-    activity?: DevLeaseActivitySource
+    expiryEnabled?: boolean
   },
   op: string,
 ): PromiseResult<DevLeaseReconcileResult> {
   if (options.tracking === undefined || options.runner === undefined) {
     return createResultError(op, "dev reconcile dependencies are unavailable")
   }
-  if (options.activity !== undefined && typeof options.activity.hostsCurrent !== "function") {
-    return createResultError(op, "dev reconcile activity source is invalid")
-  }
   const clock = options.clock ?? Date.now
   const stateR = await options.tracking.read()
   if (!stateR.success) return stateR
   const now = clock()
-  let leases = stateR.data.leases
-  let touched = 0
-  if (options.activity !== undefined) {
-    let observations: readonly { host: string; seenAt: number }[] = []
-    try {
-      observations = await options.activity.hostsCurrent()
-    } catch {
-      observations = []
-    }
-    if (!Array.isArray(observations)) observations = []
-    const touchR = devLeaseActivityTouch({ leases, observations, now })
-    leases = touchR.leases
-    touched = touchR.touched
-  }
+  const leases = stateR.data.leases
+  const trackedUnits = new Set(leases.map((lease) => lease.unit))
   const kept: typeof leases = []
   let removed = 0
   let activated = 0
   for (const lease of leases) {
     if (lease.state === "stopping") {
-      await devUnitStop({ runner: options.runner, unit: lease.unit })
+      await devLeaseCleanup({ runner: options.runner, unit: lease.unit })
       removed += 1
       continue
     }
     const aliveR = await devUnitAlive({ runner: options.runner, unit: lease.unit })
     if (!aliveR.success) return aliveR
     if (!aliveR.data) {
-      await devUnitStop({ runner: options.runner, unit: lease.unit })
+      await devLeaseCleanup({ runner: options.runner, unit: lease.unit })
       removed += 1
       continue
     }
-    if (options.idleExpiryEnabled === true && now - lease.lastSeenAt > lease.ttlMs) {
-      await devUnitStop({ runner: options.runner, unit: lease.unit })
+    if (options.expiryEnabled !== false && now >= lease.createdAt + lease.ttlMs) {
+      await devLeaseCleanup({ runner: options.runner, unit: lease.unit })
       removed += 1
       continue
     }
@@ -112,14 +96,24 @@ async function reconcileInternal(
     }
     kept.push(lease)
   }
-  const routesChanged = removed > 0 || activated > 0
-  const changed = routesChanged || touched > 0
-  if (!changed) return createResult({ changed: false, removed: 0, activated: 0, touched: 0 })
+  // Leftover sweep: stop untracked registry-shaped units (crashed `up`
+  // leftovers, record-write failures) so the 60s tick retries them. The
+  // sweep is best-effort and touches no tracking state: an unreadable unit
+  // list simply sweeps nothing this tick.
+  let swept = 0
+  const listR = await devUnitList({ runner: options.runner })
+  if (listR.success) {
+    for (const unit of listR.data.units) {
+      if (trackedUnits.has(unit)) continue
+      const matchR = devUnitNameMatch(unit)
+      if (!matchR.success || !matchR.data) continue
+      await devLeaseCleanup({ runner: options.runner, unit })
+      swept += 1
+    }
+  }
+  const changed = removed > 0 || activated > 0
+  if (!changed) return createResult({ changed: false, removed: 0, activated: 0, swept })
   const writeR = await options.tracking.write({ version: 1, leases: kept })
   if (!writeR.success) return writeR
-  if (routesChanged && options.regenerate !== undefined) {
-    const regenerateR = await options.regenerate()
-    if (!regenerateR.success) return regenerateR
-  }
-  return createResult({ changed: true, removed, activated, touched })
+  return createResult({ changed: true, removed, activated, swept })
 }
