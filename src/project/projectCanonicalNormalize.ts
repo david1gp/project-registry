@@ -96,6 +96,28 @@ function canonicalExternalPortlessNormalize(
   return createResult({ ...record, services: servicesWithPorts })
 }
 
+function canonicalDefaultDomainApply(input: unknown, options: ProjectCanonicalNormalizeOptions): unknown {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return input
+  const record = input as Record<string, unknown>
+  if (typeof record.owner !== "string" || typeof record.name !== "string" || !Array.isArray(record.services))
+    return input
+  const domain =
+    options.defaultUserDomain === undefined ? options.defaultUserDomains?.[record.owner] : options.defaultUserDomain
+  if (!domain) return input
+  const hostname = `${record.name}.${projectDomainNormalize(domain)}`
+  return {
+    ...record,
+    services: record.services.map((service) => {
+      if (!service || typeof service !== "object" || Array.isArray(service)) return service
+      const item = service as Record<string, unknown>
+      if (!item.caddy || typeof item.caddy !== "object" || Array.isArray(item.caddy)) return service
+      const caddy = item.caddy as Record<string, unknown>
+      if (caddy.domains !== undefined) return service
+      return { ...item, caddy: { ...caddy, domains: [hostname] } }
+    }),
+  }
+}
+
 export function projectCanonicalNormalize(
   input: unknown,
   options: ProjectCanonicalNormalizeOptions = {},
@@ -104,7 +126,7 @@ export function projectCanonicalNormalize(
   const record =
     input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : undefined
   if (record?.schemaVersion === 2) {
-    const portlessExternalR = canonicalExternalPortlessNormalize(input, options)
+    const portlessExternalR = canonicalExternalPortlessNormalize(canonicalDefaultDomainApply(input, options), options)
     if (!portlessExternalR.success) return { ...portlessExternalR, op }
     const migrated = projectMigrate(portlessExternalR.data)
     if (!migrated.success) return { ...migrated, op }

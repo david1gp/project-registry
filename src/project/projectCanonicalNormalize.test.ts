@@ -4,6 +4,40 @@ import { projectCanonicalNormalize } from "./projectCanonicalNormalize.js"
 import { projectPortNext } from "./projectPortNext.js"
 
 describe("projectCanonicalNormalize", () => {
+  test("applies the owner's default domain when creating a canonical external service", () => {
+    const result = projectCanonicalNormalize(
+      {
+        schemaVersion: 2,
+        owner: "alice",
+        name: "catalog",
+        services: [{ id: "default", ownership: "external", caddy: { disabled: true } }],
+      },
+      { defaultUserDomain: "Example.COM", portRange: { from: 3100, to: 3100 } },
+    )
+    expect(result).toMatchObject({
+      success: true,
+      data: { services: [{ caddy: { domains: ["catalog.example.com"], port: 3100, disabled: true } }] },
+    })
+  })
+
+  test("does not inject a domain into domainless services or override an unset owner default", () => {
+    const input = {
+      schemaVersion: 2,
+      owner: "alice",
+      name: "catalog",
+      services: [{ id: "default", ownership: "external", caddy: null }],
+    }
+    expect(projectCanonicalNormalize(input, { defaultUserDomain: "example.com" })).toMatchObject({
+      success: true,
+      data: { services: [{ caddy: null }] },
+    })
+    const invalid = { ...input, services: [{ id: "default", ownership: "external", caddy: { port: 3100 } }] }
+    expect(
+      projectCanonicalNormalize(invalid, { defaultUserDomain: null, defaultUserDomains: { alice: "example.com" } })
+        .success,
+    ).toBe(false)
+  })
+
   test("normalizes missing canonical service ownership to registry", () => {
     const result = projectCanonicalNormalize({
       schemaVersion: 2,

@@ -53,7 +53,7 @@ function projectCanonicalFromPersisted(input: unknown): Result<ProjectCanonical>
   const canonicalRecord = { ...record }
   delete canonicalRecord.type
   const canonical = a.safeParse(projectCanonicalSchema, canonicalRecord)
-  if (!canonical.success) return undefined
+  if (!canonical.success) return createResultErrorCode("projectMigrate", a.summarize(canonical.issues), "request.invalid")
   return createResult(
     projectCanonicalOwnershipNormalize({
       ...canonical.output,
