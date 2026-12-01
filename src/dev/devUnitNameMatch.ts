@@ -1,6 +1,7 @@
 import { createResult, type Result } from "#result"
 
-const registryUnitPattern = /^dev-[A-Za-z_][A-Za-z0-9_.-]*\$?-[a-z0-9][a-z0-9-]*(--[a-z0-9][a-z0-9-]*)?(\.wt[0-9a-f]{8})?\.service$/
+const registryUnitPattern =
+  /^dev-[A-Za-z_][A-Za-z0-9_.-]*\$?-[a-z0-9][a-z0-9-]*(--[a-z0-9][a-z0-9-]*)?(\.wt[0-9a-f]{8})?\.service$/
 
 /**
  * Registry-ownership gate for the orphan sweep: matches exactly the names
