@@ -110,6 +110,28 @@ describe("devLeaseDownUseCase", () => {
     } finally { await rm(root, { recursive: true, force: true }) }
   })
 
+  test("selects a nested directory without running git or crossing another repository", async () => {
+    const root = await mkdtemp(join(tmpdir(), "registry-down-nested-"))
+    try {
+      const main = join(root, "main")
+      const nested = join(main, "src")
+      const otherRepo = join(nested, "other")
+      await mkdir(otherRepo, { recursive: true })
+      execFileSync("git", ["init", "-q", main])
+      execFileSync("git", ["init", "-q", otherRepo])
+      const tracking = trackingCreate([
+        { ...leaseCreate(), directory: await realpath(main), instance: "main" },
+        { ...leaseCreate(), unit: "dev-tim-akademie-wt12345678.service", directory: "/elsewhere", instance: "wt12345678", port: 4401 },
+      ])
+      const runner: DevProcessRunner = async () => createResult({ exitCode: 0, stdout: "", stderr: "" })
+      const unrelated = await devLeaseDownUseCase({ user: "tim", name: "akademie", directory: otherRepo, tracking, runner })
+      expect(unrelated.success).toBe(false)
+      const selected = await devLeaseDownUseCase({ user: "tim", name: "akademie", directory: nested, tracking, runner })
+      expect(selected.success).toBe(true)
+      expect(tracking.state.leases.map((lease) => lease.directory)).toEqual(["/elsewhere"])
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
   test("a stuck unit still loses its lease without any Caddy regenerate", async () => {
     const tracking = trackingCreate([leaseCreate()])
     const result = await devLeaseDownUseCase({

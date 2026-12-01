@@ -1,6 +1,5 @@
-import { execFile } from "node:child_process"
-import { realpath } from "node:fs/promises"
-import { promisify } from "node:util"
+import { lstat, realpath } from "node:fs/promises"
+import { dirname, join } from "node:path"
 import { createResult, createResultError, createResultErrorCode, type PromiseResult } from "#result"
 import type { DevLeaseTracking } from "./DevLeaseTracking.js"
 import type { DevRoot } from "./DevRoot.js"
@@ -65,14 +64,24 @@ async function downInternal(
   if (candidates.length === 0) {
     return createResultErrorCode(op, `dev server ${options.user}/${options.name} is not running`, "projects.not-found")
   }
-  let directory: string | undefined
-  if (options.directory !== undefined) {
+  // Never run git on a caller-controlled checkout as the daemon: repository
+  // configuration can execute programs. Walk towards the root instead, and
+  // stop at nested repositories rather than selecting their parent's lease.
+  let matching: (typeof candidates)[number] | undefined
+  if (!options.all && options.directory !== undefined) {
     try {
-      const result = await promisify(execFile)("git", ["-C", options.directory, "rev-parse", "--show-toplevel"])
-      directory = await realpath(result.stdout.trim())
+      let directory = await realpath(options.directory)
+      for (;;) {
+        matching = candidates.find((lease) => lease.directory === directory)
+        if (matching !== undefined) break
+        const gitEntry = await lstat(join(directory, ".git")).then(() => true, () => false)
+        if (gitEntry) break
+        const parent = dirname(directory)
+        if (parent === directory) break
+        directory = parent
+      }
     } catch { /* An unrelated directory falls back to the single-lease rule. */ }
   }
-  const matching = directory === undefined ? undefined : candidates.find((lease) => lease.directory === directory)
   if (!options.all && matching === undefined && candidates.length > 1) {
     return createResultErrorCode(op, `multiple dev leases for ${options.user}/${options.name}: ${candidates.map((lease) => lease.directory ?? "main").join(", ")}; specify a directory or use --all`, "projects.conflict")
   }
