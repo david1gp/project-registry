@@ -224,6 +224,9 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
     if (!aliveR.success) return aliveR
     if (aliveR.data && now < lease.createdAt + lease.ttlMs && lease.state !== "stopping") continue
     await devLeaseCleanup({ runner: options.runner, unit: lease.unit })
+    const stopped = await devUnitAlive({ runner: options.runner, unit: lease.unit })
+    if (!stopped.success || stopped.data)
+      return createResultErrorCode(op, `dev sibling unit ${lease.unit} could not be stopped`, "projects.conflict")
     leases = leases.filter((entry) => entry !== lease)
     const dropR = await options.tracking.write({ version: 1, leases })
     if (!dropR.success) return dropR
