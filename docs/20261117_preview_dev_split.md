@@ -17,11 +17,17 @@ deployments that must never share a port, domain, or env file.
   reserve disabled-owned ports, so re-enabling a route can never collide with a
   port handed out while it was disabled.
 
-## Dev: leased port and domain via `dev up`
+## Dev: leased localhost port via `dev up` (localhost-only, hard TTL)
 
 - `project-registry dev up <project>` leases its own port (pool 3000–3999, skipping
-  registry row ports, other lease ports, and disabled-owned ports) and domain
-  `<user>-<project>.wonder1.de`, with `PORT` and `HOST` set.
+  registry row ports, other lease ports, and disabled-owned ports), with `PORT` and
+  `HOST=127.0.0.1` set. Dev servers are localhost-only: `DEV_URL` is
+  `http://127.0.0.1:<port>`; they get no hostname, no Caddy route, and no DNS.
+  Shareable URLs for users come from preview servers, never from dev servers.
+- The lease expires automatically at `createdAt + ttlMs` (default 4h); HTTP activity
+  and re-running `dev up` never extend it. On expiry and on `dev down` the daemon
+  stops the unit and drops the tracking record (best-effort, idempotent, retried by
+  the 60s reaper).
 - The Vite dev server reads `PORT`/`HOST` from env, and `.env.development` is the
   dev server's own file — a copy of `.env.preview` with dev origins, ports, and
   domains. Dev tooling, `dev` scripts, CLIs, and tests keep reading it.

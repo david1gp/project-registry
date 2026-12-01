@@ -40,9 +40,11 @@ project-registry svc restart <project> --service <service>
 ```
 
 Dev servers are separate: `project-registry dev up <project>` leases its own port
-and domain (`<user>-<project>.wonder1.de`), runs the package.json `dev` script with
-`PORT`/`HOST` set, and reads `.env.development` — never the preview port or
-`.env.preview`. Never run `bun run dev` on the preview port by hand.
+(localhost-only, `http://127.0.0.1:<port>`, no hostname/DNS/Caddy route), runs the
+package.json `dev` script with `PORT`/`HOST` set, and reads `.env.development` —
+never the preview port or `.env.preview`. The lease expires automatically at
+createdAt + ttl (default 4h). Shareable URLs come from preview servers, never from
+dev servers. Never run `bun run dev` on the preview port by hand.
 
 ### Rootless container services
 
