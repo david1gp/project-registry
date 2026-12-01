@@ -1415,16 +1415,18 @@ describe("projectRegistryApiHandlerCreate", () => {
             spa: false,
           },
         },
-        { id: "worker", units: ["worker.service"], caddy: null },
+        { id: "worker", units: ["worker.service"], caddy: null, systemdManager: "david" },
       ],
     })
     expect(patched.response.status).toBe(200)
+    const updatedServices = [services[0], { ...services[1], systemdManager: "david" }]
+    const updatedPrivateServices = [privateServices[0], { ...privateServices[1], systemdManager: "david" }]
 
     const got = await requestJson(handler, "/api/v1/users/leo/projects/services-app", leo)
     expect(got.body).toMatchObject({
       success: true,
       data: {
-        project: { schemaVersion: 2, description: "updated", services },
+        project: { schemaVersion: 2, description: "updated", services: updatedServices },
       },
     })
     const gotProject = (got.body as { data?: { project?: { services?: Array<{ ownership?: string }> } } }).data?.project
@@ -1436,7 +1438,7 @@ describe("projectRegistryApiHandlerCreate", () => {
       success: true,
       data: {
         projects: expect.arrayContaining([
-          expect.objectContaining({ name: "services-app", schemaVersion: 2, services: privateServices }),
+          expect.objectContaining({ name: "services-app", schemaVersion: 2, services: updatedPrivateServices }),
         ]),
       },
     })

@@ -62,6 +62,15 @@ describe("projectCanonicalSchema", () => {
     })
   })
 
+  test("accepts a per-row systemd manager and rejects invalid values", () => {
+    const project = { schemaVersion: 2, owner: "leo", name: "wiki", services: [{ id: "inventory-wiki", units: ["wiki.service"], systemdManager: "david" }] }
+    const valid = a.safeParse(projectCanonicalSchema, project)
+    expect(valid.success).toBe(true)
+    if (valid.success) expect(valid.output.services[0]?.systemdManager).toBe("david")
+    expect(a.safeParse(projectCanonicalSchema, { ...project, services: [{ ...project.services[0], systemdManager: "system" }] }).success).toBe(true)
+    expect(a.safeParse(projectCanonicalSchema, { ...project, services: [{ ...project.services[0], systemdManager: "bad user" }] }).success).toBe(false)
+  })
+
   test("requires unique stable service IDs and rejects invalid ownership and the legacy project Caddy field", () => {
     const duplicate = a.safeParse(projectCanonicalSchema, {
       schemaVersion: 2,
