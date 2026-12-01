@@ -931,6 +931,33 @@ describe("projectRegistryDaemonCloudflareDns lifecycle", () => {
     })
   })
 
+  test("forgets orphaned removed owners but defers configured owners without credentials", async () => {
+    const timer = timerCreate()
+    const record = (owner: string) => ({
+      zoneId: "zone", zoneName: "example.com", id: owner, name: `${owner}.example.com`, type: "A" as const,
+      content: "203.0.113.10", ttl: 1, proxied: false, projectKeys: [{ owner, name: "app" }],
+    })
+    const stored = trackingCreate({ version: 1, records: [record("removed"), record("leo")] })
+    const calls: string[] = []
+    const logs: string[] = []
+    const queue = projectRegistryDaemonCloudflareDnsCreate({
+      enabled: true, configuredOwners: ["leo"], credentialResolve: async () => createResult(undefined),
+      timeoutMs: 1000, serverIpCurrent: () => "203.0.113.10", timer: timer.timer,
+      tracking: stored.tracking, repositoryProjectsCurrent: async () => createResult([]),
+      logger: (line) => logs.push(line), fetch: fetchCreate(new Map(), calls),
+    })
+    if (!queue.success) throw new Error("queue setup failed")
+    queue.data.start()
+    await settle()
+    expect(stored.state.records.map((entry) => entry.name)).toEqual(["leo.example.com"])
+    expect(logs.filter((line) => line.includes("reason=owner-removed"))).toEqual([
+      "cloudflare DNS tracking outcome=success operation=forget reason=owner-removed detail=removed.example.com",
+    ])
+    expect(queue.data.status().pendingDeletions).toBe(1)
+    expect(calls).toEqual([])
+    await queue.data.shutdown()
+  })
+
   test("retains old DNS and per-host errors after partial replacement failure, then creates before deleting on retry", async () => {
     const timer = timerCreate()
     const records = new Map<

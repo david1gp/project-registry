@@ -354,6 +354,7 @@ export function projectRegistryDaemonCreate(options: ProjectRegistryDaemonOption
   )
   const cloudflareDnsR = projectRegistryDaemonCloudflareDnsCreate({
     enabled: config.cloudflareDns.enabled,
+    configuredOwners: config.mappedUsers,
     credentialResolve: cloudflareCredentialResolve,
     timeoutMs: config.loadTimeoutMs,
     serverIpCurrent: serverIp.current,

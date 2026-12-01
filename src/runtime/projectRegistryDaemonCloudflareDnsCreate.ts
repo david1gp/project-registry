@@ -223,6 +223,7 @@ function fieldEscape(value: string): string {
 
 export function projectRegistryDaemonCloudflareDnsCreate(options: {
   enabled: boolean
+  configuredOwners?: readonly string[]
   credentialResolve?: (owner: string) => PromiseResult<string | undefined>
   timeoutMs: number
   serverIpCurrent: () => string | undefined
@@ -711,6 +712,8 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
 
     const next = stateCopy(state)
     const deletionOwners = new Map<string, ProjectKey[]>()
+    const forgottenNames: string[] = []
+    const configuredOwners = options.configuredOwners === undefined ? undefined : new Set(options.configuredOwners)
     let changed = false
     const planR = projectDnsPlanCreate(projects)
     if (!planR.success) {
@@ -733,6 +736,14 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
       const externalProjectKeys = projectKeysForExternalHostname(projects, hostname)
       const privateProjectKeys = projectKeysForPrivateHostname(projects, hostname)
       if (projectKeys.length > 0 && privateProjectKeys.length > 0) continue
+      if (configuredOwners !== undefined && projectKeys.length === 0 && externalProjectKeys.length === 0 &&
+          privateProjectKeys.length === 0 && record.projectKeys.length > 0 &&
+          record.projectKeys.every((key) => !configuredOwners.has(key.owner))) {
+        next.records = next.records.filter((entry) => recordKeyValue(entry) !== recordKeyValue(record))
+        forgottenNames.push(record.name)
+        changed = true
+        continue
+      }
       if (projectDomainIsCloudflarePages(hostname)) {
         next.records = next.records.filter((entry) => recordKeyValue(entry) !== recordKeyValue(record))
         changed = true
@@ -758,6 +769,9 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
     if (changed && !(await trackingStateWrite(next))) {
       startupRetrySchedule()
       return
+    }
+    if (forgottenNames.length > 0) {
+      logEvent("tracking", "success", { operation: "forget", reason: "owner-removed", detail: forgottenNames.sort().join(",") })
     }
     if (changed) {
       successRecord()
