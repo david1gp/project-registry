@@ -35,8 +35,8 @@ Run only targeted tests while implementing: `bun test src/dev`, `bun test src/ca
 3. Localhost-only: drop hostname, Caddy dev routes, activity touch; update API/CLI output, docs. Status: done (unit env `DEV_URL=http://127.0.0.1:<port>`, `HOST=127.0.0.1`; generic `PRIVATE_DNS_WILDCARD_ZONES` support kept)
 4. Prod config in `/servers/dev-servers`: enable expiry, drop dev wildcard DNS if dev-only; update E2E guide. Status: done (docs in /projects/* repos uncommitted). Config done in `/servers/dev-servers` (uncommitted; wildcard removed — dev-only; payload `registry-dev-expiry-env.bash`). E2E guide pending: `preview-coding-configurator.wonder1.de` is retired (coding-configurator preview = production); guide is `/projects/coding-configurator/e2e/README.md`, also `/projects/AGENTS.md` dev section. Deploy must strip stale `PROJECT_REGISTRY_PRIVATE_DNS_WILDCARD_ZONES` and `..._IDLE_EXPIRY_ENABLED` from live `/etc/project-registry/project-registryd.env`.
 5. Final verification: full `bun test`, `bun run typecheck`, `bun run build`. Status: done
-6. Commit, merge to main, deploy (`bun run deploy`), validate live: `dev up` → localhost URL, short `--ttl` lease is stopped & cleaned up. Status: todo
+6. Commit, merge to main, deploy (`bun run deploy`), validate live: `dev up` → localhost URL, short `--ttl` lease is stopped & cleaned up. Status: done (live validated). Follow-up: `ops/deploy.sh` must use canonical `/servers/dev-servers` installer, not stale `~/leo_internal/dev-servers`.
 
 ## Current context
 
-Worktree: `/tmp/pr-devttl-V1Du` (branch `feat/dev-hard-ttl-localhost` from `main`).
+Merged to main (`9db51e5`), deployed. dev-servers `01813f78`.
