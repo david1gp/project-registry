@@ -152,6 +152,14 @@ function leaseCreate(overrides: Partial<DevLeaseRecord> = {}): DevLeaseRecord {
 }
 
 describe("devLeaseUpUseCase", () => {
+  test("refuses a unit name already tracked by a different lease", async () => {
+    const harness = harnessCreate({ leases: [leaseCreate({ projectKey: { owner: "other", name: "other" } })] })
+    const result = await devLeaseUpUseCase(harness.options())
+    expect(result.success).toBe(false)
+    if (!result.success) expect(result.errorMessage).toContain("already in use")
+    expect(harness.calls.some((call) => call.command === "systemd-run")).toBe(false)
+  })
+
   test("serializes concurrent starts and persists distinct ports", async () => {
     const harness = harnessCreate()
     const [first, second] = await Promise.all([

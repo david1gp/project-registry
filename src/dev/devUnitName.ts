@@ -27,7 +27,7 @@ export function devUnitName(options: {
     return createResultError(op, "dev unit instance is invalid")
   }
   const service = options.serviceId === undefined ? "" : `--${options.serviceId}`
-  const suffix = options.instance === undefined || options.instance === "main" ? "" : `-${options.instance}`
+  const suffix = options.instance === undefined || options.instance === "main" ? "" : `.${options.instance}`
   const unit = `dev-${options.user}-${options.project}${service}${suffix}.service`
   if (Buffer.byteLength(unit) > 255) return createResultError(op, "dev unit name is too long")
   return createResult(unit)

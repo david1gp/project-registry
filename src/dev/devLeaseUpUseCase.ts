@@ -309,6 +309,9 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
     instance,
   })
   if (!unitR.success) return unitR
+  if (base.some((entry) => entry.unit === unitR.data)) {
+    return createResultErrorCode(op, `dev unit ${unitR.data} is already in use; run dev down first`, "projects.conflict")
+  }
 
   const lease: DevLeaseRecord = {
     projectKey: { owner: options.user, name: options.name },

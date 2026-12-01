@@ -2,6 +2,12 @@ import { describe, expect, test } from "bun:test"
 import { devUnitName } from "./devUnitName.js"
 
 describe("devUnitName", () => {
+  test("worktree suffix cannot collide with another project name", () => {
+    const worktree = devUnitName({ user: "tim", project: "foo", instance: "wt12345678" })
+    const main = devUnitName({ user: "tim", project: "foo-wt12345678" })
+    expect(worktree).toEqual({ success: true, data: "dev-tim-foo.wt12345678.service" })
+    expect(worktree).not.toEqual(main)
+  })
   test("derives a deterministic unit name per user and project", () => {
     expect(devUnitName({ user: "tim", project: "akademie" })).toEqual({
       success: true,
