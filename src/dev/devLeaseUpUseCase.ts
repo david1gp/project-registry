@@ -15,6 +15,8 @@ import { devPortAllocate } from "./devPortAllocate.js"
 import { devListeningSockets } from "./devListeningSockets.js"
 import { devLeaseCleanup } from "./devLeaseCleanup.js"
 import { devLeaseExclusive } from "./devLeaseExclusive.js"
+import { devLeaseStartsInFlight } from "./devLeaseStartsInFlight.js"
+import { devLeaseStartingGraceMs } from "./devLeaseStartingGraceMs.js"
 import { devUnitAlive } from "./devUnitAlive.js"
 import { devUnitName } from "./devUnitName.js"
 import { devUnitStart } from "./devUnitStart.js"
@@ -146,6 +148,8 @@ async function healthWait(options: {
       if (!stillAlive.success) return stillAlive
       if (!stillAlive.data)
         return createResultErrorCode(op, `dev unit ${options.unit} is not active`, "caddy.unavailable")
+      if (options.clock() >= options.deadline)
+        return createResultErrorCode(op, "dev server health check timed out", "caddy.unavailable")
       return createResult(undefined)
     } catch {
       if (options.clock() >= options.deadline) {
@@ -212,6 +216,16 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
           ? "main"
           : `wt${createHash("sha256").update(directory).digest("hex").slice(0, 8)}`
 
+      const unitR = devUnitName({
+        user: options.user,
+        project: options.name,
+        ...(options.serviceId === undefined ? {} : { serviceId: options.serviceId }),
+        instance,
+      })
+      if (!unitR.success) return unitR
+      if (devLeaseStartsInFlight.has(unitR.data))
+        return createResultErrorCode(op, `dev unit ${unitR.data} is starting`, "projects.conflict")
+
       const stateR = await options.tracking.read()
       if (!stateR.success) return stateR
       let leases = stateR.data.leases
@@ -230,7 +244,10 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
         if (!aliveR.success) return aliveR
         if (
           (lease.state === "starting" &&
-            now < (lease.startingDeadline ?? lease.createdAt + devLeaseDefaultHealthTimeoutMs)) ||
+            (devLeaseStartsInFlight.has(lease.unit) ||
+              now <
+                (lease.startingDeadline ?? lease.createdAt + devLeaseDefaultHealthTimeoutMs) +
+                  devLeaseStartingGraceMs)) ||
           (aliveR.data && now < lease.createdAt + lease.ttlMs && lease.state === "active")
         )
           continue
@@ -281,7 +298,10 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
       if (existing !== undefined) {
         if (
           existing.state === "starting" &&
-          now < (existing.startingDeadline ?? existing.createdAt + devLeaseDefaultHealthTimeoutMs)
+          (devLeaseStartsInFlight.has(existing.unit) ||
+            now <
+              (existing.startingDeadline ?? existing.createdAt + devLeaseDefaultHealthTimeoutMs) +
+                devLeaseStartingGraceMs)
         )
           return createResultErrorCode(op, `dev unit ${existing.unit} is starting`, "projects.conflict")
         const aliveR = await devUnitAlive({ runner: options.runner, unit: existing.unit })
@@ -313,7 +333,9 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
       )) {
         if (
           lease.state === "starting" &&
-          now < (lease.startingDeadline ?? lease.createdAt + devLeaseDefaultHealthTimeoutMs)
+          (devLeaseStartsInFlight.has(lease.unit) ||
+            now <
+              (lease.startingDeadline ?? lease.createdAt + devLeaseDefaultHealthTimeoutMs) + devLeaseStartingGraceMs)
         ) {
           liveCount++
           continue
@@ -357,13 +379,6 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
         project: `${options.user}/${options.name}`,
       })
       if (!commandR.success) return commandR
-      const unitR = devUnitName({
-        user: options.user,
-        project: options.name,
-        ...(options.serviceId === undefined ? {} : { serviceId: options.serviceId }),
-        instance,
-      })
-      if (!unitR.success) return unitR
       if (base.some((entry) => entry.unit === unitR.data)) {
         return createResultErrorCode(
           op,
@@ -388,6 +403,7 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
       }
       const startingR = await options.tracking.write({ version: 1, leases: [...base, lease] })
       if (!startingR.success) return startingR
+      devLeaseStartsInFlight.add(lease.unit)
 
       return createResult({ lease, uid: userR.data.uid, command: commandR.data.command, args: commandR.data.args })
     },
@@ -398,12 +414,17 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
   async function cleanup(): Promise<void> {
     await devLeaseExclusive(async () => {
       const state = await options.tracking.read()
+      await devLeaseCleanup({ runner: options.runner, unit: lease.unit })
       if (!state.success) return
       const current = state.data.leases.find((entry) => entry.unit === lease.unit)
-      if (current !== undefined && (current.createdAt !== lease.createdAt || current.state !== "starting")) return
-      await devLeaseCleanup({ runner: options.runner, unit: lease.unit })
       const alive = await devUnitAlive({ runner: options.runner, unit: lease.unit })
-      if (current !== undefined && alive.success && !alive.data)
+      if (
+        current !== undefined &&
+        current.createdAt === lease.createdAt &&
+        current.state === "starting" &&
+        alive.success &&
+        !alive.data
+      )
         await options.tracking.write({
           version: 1,
           leases: state.data.leases.filter((entry) => entry.unit !== lease.unit),
@@ -411,60 +432,69 @@ async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): Promis
     })
   }
 
-  const startR = await devUnitStart({
-    runner: options.runner,
-    spec: {
-      unit: lease.unit,
-      user: options.user,
-      uid,
-      workingDirectory: lease.directory!,
-      instance: lease.instance!,
-      port: lease.port,
-      pathValue,
-      command,
-      args,
-    },
-  })
-  if (!startR.success) {
-    await cleanup()
-    return startR
-  }
-  const healthR = await healthWait({
-    fetch,
-    clock,
-    wait,
-    port: lease.port,
-    deadline: lease.startingDeadline!,
-    intervalMs: healthIntervalMs,
-    runner: options.runner,
-    unit: lease.unit,
-  })
-  if (!healthR.success) {
-    await cleanup()
-    return healthR
-  }
-  const { startingDeadline: _startingDeadline, ...leaseWithoutDeadline } = lease
-  const active: DevLeaseRecord = { ...leaseWithoutDeadline, state: "active", lastSeenAt: clock() }
-  const activeR = await devLeaseExclusive(async () => {
-    const state = await options.tracking.read()
-    if (!state.success) return state
-    if (
-      !state.data.leases.some(
-        (entry) => entry.unit === lease.unit && entry.createdAt === lease.createdAt && entry.state === "starting",
-      )
-    )
-      return createResultErrorCode(op, `dev unit ${lease.unit} reservation was removed`, "projects.conflict")
-    return options.tracking.write({
-      version: 1,
-      leases: state.data.leases.map((entry) => (entry.unit === lease.unit ? active : entry)),
+  try {
+    const startR = await devUnitStart({
+      runner: options.runner,
+      spec: {
+        unit: lease.unit,
+        user: options.user,
+        uid,
+        workingDirectory: lease.directory!,
+        instance: lease.instance!,
+        port: lease.port,
+        pathValue,
+        command,
+        args,
+      },
     })
-  })
-  if (!activeR.success) {
+    if (!startR.success) {
+      await cleanup()
+      return startR
+    }
+    const healthR = await healthWait({
+      fetch,
+      clock,
+      wait,
+      port: lease.port,
+      deadline: lease.startingDeadline!,
+      intervalMs: healthIntervalMs,
+      runner: options.runner,
+      unit: lease.unit,
+    })
+    if (!healthR.success) {
+      await cleanup()
+      return healthR
+    }
+    const { startingDeadline: _startingDeadline, ...leaseWithoutDeadline } = lease
+    const active: DevLeaseRecord = { ...leaseWithoutDeadline, state: "active", lastSeenAt: clock() }
+    const activeR = await devLeaseExclusive(async () => {
+      const state = await options.tracking.read()
+      if (!state.success) return state
+      if (
+        !state.data.leases.some(
+          (entry) => entry.unit === lease.unit && entry.createdAt === lease.createdAt && entry.state === "starting",
+        )
+      )
+        return createResultErrorCode(op, `dev unit ${lease.unit} reservation was removed`, "projects.conflict")
+      if (clock() >= lease.startingDeadline!)
+        return createResultErrorCode(op, "dev server health check timed out", "caddy.unavailable")
+      return options.tracking.write({
+        version: 1,
+        leases: state.data.leases.map((entry) => (entry.unit === lease.unit ? active : entry)),
+      })
+    })
+    if (!activeR.success) {
+      await cleanup()
+      return activeR
+    }
+    // Localhost-only: nothing is injected into the Caddy config, so no
+    // regenerate is needed. The first post-deploy reconcile writes a config
+    // without dev-lease routes, which drops any previously generated ones.
+    return createResult(active)
+  } catch {
     await cleanup()
-    return activeR
+    return createResultError(op, `dev unit ${lease.unit} start failed unexpectedly`)
+  } finally {
+    devLeaseStartsInFlight.delete(lease.unit)
   }
-  // Localhost-only: nothing is injected into the Caddy config, so no
-  // regenerate is needed. The first post-deploy reconcile writes a config
-  // without dev-lease routes, which drops any previously generated ones.
-  return createResult(active)
 }

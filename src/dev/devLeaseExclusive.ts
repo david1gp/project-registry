@@ -1,5 +1,5 @@
-// The daemon is a single process; serialize the entire lease transaction,
-// including unit startup and health checks, against the reaper and dev down.
+// The daemon is a single process; serialize lease state transactions against
+// the reaper and dev down. Startup and health checks run outside this lock.
 let tail: Promise<void> = Promise.resolve()
 
 export async function devLeaseExclusive<T>(operation: () => Promise<T>): Promise<T> {

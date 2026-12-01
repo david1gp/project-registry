@@ -3,6 +3,7 @@ import { createResult } from "#result"
 import type { DevLeaseTracking } from "./DevLeaseTracking.js"
 import type { DevProcessRunner } from "./DevProcessRunner.js"
 import { devLeaseReconcile } from "./devLeaseReconcile.js"
+import { devLeaseStartsInFlight } from "./devLeaseStartsInFlight.js"
 import type { DevLeaseRecord } from "./devLeaseRecordSchema.js"
 import type { DevLeaseTrackingState } from "./devLeaseTrackingState.js"
 
@@ -138,10 +139,28 @@ describe("devLeaseReconcile", () => {
     expect(calls).toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-akademie.service"] })
   })
 
-  test("removes an abandoned starting lease after its deadline", async () => {
+  test("preserves in-flight starts and reaps abandoned starts only after the grace period", async () => {
+    const calls: RunnerCall[] = []
+    const lease = leaseCreate({ name: "inflight", state: "starting", startingDeadline: 6_000 })
+    const tracking = trackingCreate([lease])
+    devLeaseStartsInFlight.add(lease.unit)
+    try {
+      await devLeaseReconcile({ tracking, runner: runnerCreate(calls, []), clock: () => 100_000 })
+      expect(tracking.state.leases).toEqual([lease])
+      expect(calls.some((call) => call.args[0] === "stop")).toBe(false)
+    } finally {
+      devLeaseStartsInFlight.delete(lease.unit)
+    }
+    await devLeaseReconcile({ tracking, runner: runnerCreate(calls, []), clock: () => 65_999 })
+    expect(tracking.state.leases).toEqual([lease])
+    await devLeaseReconcile({ tracking, runner: runnerCreate(calls, []), clock: () => 66_000 })
+    expect(tracking.state.leases).toEqual([])
+  })
+
+  test("removes an abandoned starting lease after its deadline and grace", async () => {
     const calls: RunnerCall[] = []
     const tracking = trackingCreate([leaseCreate({ name: "akademie", state: "starting", startingDeadline: 6_000 })])
-    const result = await devLeaseReconcile({ tracking, runner: runnerCreate(calls, []), clock: () => 6_000 })
+    const result = await devLeaseReconcile({ tracking, runner: runnerCreate(calls, []), clock: () => 66_000 })
     expect(result).toEqual({ success: true, data: { changed: true, removed: 1, activated: 0, swept: 0 } })
     expect(tracking.state.leases).toEqual([])
     expect(calls).toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-akademie.service"] })

@@ -4,6 +4,8 @@ import type { DevProcessRunner } from "./DevProcessRunner.js"
 import { devLeaseCleanup } from "./devLeaseCleanup.js"
 import { devLeaseDefaultHealthTimeoutMs } from "./devLeaseUpUseCase.js"
 import { devLeaseExclusive } from "./devLeaseExclusive.js"
+import { devLeaseStartsInFlight } from "./devLeaseStartsInFlight.js"
+import { devLeaseStartingGraceMs } from "./devLeaseStartingGraceMs.js"
 import { devUnitAlive } from "./devUnitAlive.js"
 import { devUnitList } from "./devUnitList.js"
 import { devUnitNameMatch } from "./devUnitNameMatch.js"
@@ -19,8 +21,8 @@ export type DevLeaseReconcileResult = {
  * Single reaper + startup-reconcile tick. Localhost-only: leases have no
  * hostname, no Caddy route, and no access log, so there is no activity
  * signal and no Caddy regenerate. For every tracked lease in order: a
- * `starting` reservation is preserved until its health deadline and then
- * stopped and removed only if inactive. A `stopping` leftover or a dead
+ * `starting` reservation is preserved while in flight and until its health
+ * deadline plus a grace period; stale reservations are stopped and removed. A `stopping` leftover or a dead
  * unit is stopped (best-effort) and dropped; an alive lease at or past its
  * hard expiry is stopped and dropped when expiry is enabled (the default).
  * Active, alive, unexpired leases are kept untouched.
@@ -75,7 +77,10 @@ async function reconcileInternal(
   let activated = 0
   for (const lease of leases) {
     if (lease.state === "starting") {
-      if (now < (lease.startingDeadline ?? lease.createdAt + devLeaseDefaultHealthTimeoutMs)) {
+      if (
+        devLeaseStartsInFlight.has(lease.unit) ||
+        now < (lease.startingDeadline ?? lease.createdAt + devLeaseDefaultHealthTimeoutMs) + devLeaseStartingGraceMs
+      ) {
         kept.push(lease)
       } else {
         await devLeaseCleanup({ runner: options.runner, unit: lease.unit })
@@ -117,7 +122,7 @@ async function reconcileInternal(
   const listR = await devUnitList({ runner: options.runner })
   if (listR.success) {
     for (const unit of listR.data.units) {
-      if (trackedUnits.has(unit)) continue
+      if (trackedUnits.has(unit) || devLeaseStartsInFlight.has(unit)) continue
       const matchR = devUnitNameMatch(unit)
       if (!matchR.success || !matchR.data) continue
       await devLeaseCleanup({ runner: options.runner, unit })

@@ -195,6 +195,56 @@ describe("devLeaseUpUseCase", () => {
     expect(new Set(harness.tracking.state.leases.map((lease) => lease.port)).size).toBe(2)
   })
 
+  test("rejects an in-flight unit after its record is removed and cleans up without resurrecting it", async () => {
+    const harness = harnessCreate()
+    let release!: () => void
+    let entered!: () => void
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const ready = new Promise<void>((resolve) => {
+      entered = resolve
+    })
+    const first = devLeaseUpUseCase(
+      harness.options({
+        fetch: async () => {
+          entered()
+          await blocked
+          return new Response("ok")
+        },
+      }),
+    )
+    await ready
+    harness.tracking.state = { version: 1, leases: [] }
+    const duplicate = await devLeaseUpUseCase(harness.options())
+    expect(duplicate.success).toBe(false)
+    if (!duplicate.success) expect(duplicate.errorMessage).toContain("starting")
+    release()
+    const result = await first
+    expect(result.success).toBe(false)
+    if (!result.success) expect(result.errorMessage).toContain("reservation was removed")
+    expect(harness.tracking.state.leases).toEqual([])
+    expect(harness.calls.some((call) => call.command === "systemctl" && call.args[0] === "stop")).toBe(true)
+  })
+
+  test("does not report success when the final socket check exceeds the deadline", async () => {
+    const harness = harnessCreate()
+    const runner = runnerCreate(harness.calls)
+    const result = await devLeaseUpUseCase(
+      harness.options({
+        healthTimeoutMs: 100,
+        runner: async (command, args, input) => {
+          const result = await runner(command, args, input)
+          if (command === "systemctl" && args[0] === "show") harness.clock.advance(100)
+          return result
+        },
+      }),
+    )
+    expect(result.success).toBe(false)
+    if (!result.success) expect(result.errorMessage).toContain("timed out")
+    expect(harness.tracking.state.leases).toEqual([])
+  })
+
   test("keeps an expired sibling when its unit cannot be stopped", async () => {
     const sibling = leaseCreate({ serviceId: "api", unit: "dev-tim-akademie--api.service", createdAt: 0 })
     const harness = harnessCreate({ leases: [sibling] })
