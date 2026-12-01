@@ -2,6 +2,7 @@ import { createResult, createResultError, type PromiseResult } from "#result"
 import type { DevLeaseTracking } from "./DevLeaseTracking.js"
 import type { DevProcessRunner } from "./DevProcessRunner.js"
 import { devLeaseCleanup } from "./devLeaseCleanup.js"
+import { devLeaseExclusive } from "./devLeaseExclusive.js"
 import { devUnitAlive } from "./devUnitAlive.js"
 import { devUnitList } from "./devUnitList.js"
 import { devUnitNameMatch } from "./devUnitNameMatch.js"
@@ -47,7 +48,7 @@ export function devLeaseReconcile(options: {
   if (typeof options !== "object" || options === null) {
     return Promise.resolve(createResultError(op, "dev reconcile options are required"))
   }
-  return reconcileInternal(options, op)
+  return devLeaseExclusive(() => reconcileInternal(options, op))
 }
 
 async function reconcileInternal(

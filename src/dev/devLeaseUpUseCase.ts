@@ -14,6 +14,7 @@ import type { DevLeaseRecord } from "./devLeaseRecordSchema.js"
 import { devPortAllocate } from "./devPortAllocate.js"
 import { devListeningSockets } from "./devListeningSockets.js"
 import { devLeaseCleanup } from "./devLeaseCleanup.js"
+import { devLeaseExclusive } from "./devLeaseExclusive.js"
 import { devUnitAlive } from "./devUnitAlive.js"
 import { devUnitName } from "./devUnitName.js"
 import { devUnitStart } from "./devUnitStart.js"
@@ -157,7 +158,7 @@ export function devLeaseUpUseCase(options: DevLeaseUpUseCaseOptions): PromiseRes
   if (typeof options !== "object" || options === null) {
     return Promise.resolve(createResultError(op, "dev up options are required"))
   }
-  return upInternal(options, op)
+  return devLeaseExclusive(() => upInternal(options, op))
 }
 
 async function upInternal(options: DevLeaseUpUseCaseOptions, op: string): PromiseResult<DevLeaseRecord> {

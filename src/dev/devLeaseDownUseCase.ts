@@ -7,6 +7,7 @@ import type { DevProjectFilesystem } from "./DevProjectFilesystem.js"
 import { devLeaseDirectoriesResolve } from "./devLeaseDirectoriesResolve.js"
 import type { DevProcessRunner } from "./DevProcessRunner.js"
 import { devLeaseCleanup } from "./devLeaseCleanup.js"
+import { devLeaseExclusive } from "./devLeaseExclusive.js"
 
 export type DevLeaseDownResult = {
   project: string
@@ -29,7 +30,7 @@ export function devLeaseDownUseCase(options: {
   if (typeof options !== "object" || options === null) {
     return Promise.resolve(createResultError(op, "dev down options are required"))
   }
-  return downInternal(options, op)
+  return devLeaseExclusive(() => downInternal(options, op))
 }
 
 async function downInternal(
