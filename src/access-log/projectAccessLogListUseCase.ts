@@ -1,5 +1,6 @@
 import { createResult, createResultError, type PromiseResult, type Result, type ResultErr } from "#result"
 import type { ProjectAccess } from "../access/ProjectAccess.js"
+import { projectOwnerAuthorize } from "../project/projectOwnerAuthorize.js"
 import { projectCanonicalToLegacy } from "../project/projectCanonicalToLegacy.js"
 import { projectGetUseCase } from "../project/projectGetUseCase.js"
 import type { ProjectKey } from "../project/projectKey.js"
@@ -100,6 +101,12 @@ export async function projectAccessLogListUseCase(
 ): PromiseResult<ProjectAccessLogPage> {
   const inputR = inputValidate(input)
   if (!inputR.success) return inputR
+
+  // Visitor records stay owner-only: reader-all cannot pass this strict check.
+  const actorR = await options.access.actorResolve()
+  if (!actorR.success) return listError(projectFailureCode(actorR.code), "Project access logs are unavailable.")
+  const ownerR = await projectOwnerAuthorize(options.access, actorR.data, key.owner)
+  if (!ownerR.success) return listError(projectFailureCode(ownerR.code), "Project access logs are unavailable.")
 
   const projectR = await projectGetUseCase(options, key)
   if (!projectR.success) return listError(projectFailureCode(projectR.code), "Project access logs are unavailable.")

@@ -10,7 +10,7 @@ import { projectRegistryDaemonOpen } from "./projectRegistryDaemonOpen.js"
 import { projectRegistryDaemonPosixDefault } from "./projectRegistryDaemonPosixDefault.js"
 import { projectRegistryDaemonServerDefault } from "./projectRegistryDaemonServerDefault.js"
 
-async function harnessCreate() {
+async function harnessCreate({ readAll = false }: { readAll?: boolean } = {}) {
   // Socket ancestors must not be group/world writable; /tmp is unsuitable.
   const directory = await mkdtemp(join(homedir(), ".registry-socket-auth-test-"))
   const owner = userInfo().username
@@ -57,6 +57,7 @@ async function harnessCreate() {
       repositoryPath,
       mappedUsers: [owner],
       sharedOwners: { shared: "fixture-group" },
+      readAllIdentities: readAll ? [owner] : [],
       socketDirectory,
       serverIp: "127.0.0.1",
       cloudflareDns: { enabled: false },
@@ -231,6 +232,23 @@ test("shared socket membership is checked on each request without exposing priva
     expect(denied.ok).toBe(false)
     expect(await denied.json()).toMatchObject({ success: false })
     expect((await harness.request(`/api/v1/users/${harness.owner}/projects`)).status).toBe(200)
+  } finally {
+    await harness.close()
+  }
+})
+
+test("read-all identity reads other owners and unshared shared owner, but every write stays forbidden", async () => {
+  const harness = await harnessCreate({ readAll: true })
+  try {
+    const other = harness.owner === "root" ? "nobody" : "root"
+    harness.memberSet(false)
+    expect((await harness.request("/api/v1/projects")).status).toBe(200)
+    expect((await harness.request(`/api/v1/users/${other}/projects`)).status).toBe(200)
+    expect((await harness.request("/api/v1/users/shared/projects")).status).toBe(200)
+    expect((await harness.request(`/api/v1/users/${other}/projects`, "POST", {})).status).toBe(403)
+    expect((await harness.request(`/api/v1/users/${other}/projects/site`, "PATCH", {})).status).toBe(403)
+    expect((await harness.request(`/api/v1/users/${other}/projects/site`, "DELETE", {})).status).toBe(403)
+    expect((await harness.request(`/api/v1/users/${other}/projects/site/fix-acl`, "POST", {})).status).toBe(403)
   } finally {
     await harness.close()
   }

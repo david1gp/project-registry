@@ -1,12 +1,13 @@
 import { createResult, createResultError, type PromiseResult, type Result } from "#result"
 import { projectAuthorize } from "../access/projectAuthorize.js"
+import { projectReadAuthorize } from "../access/projectReadAuthorize.js"
 import type { Role } from "../access/Role.js"
 import type { Project } from "./Project.js"
 import type { ProjectUseCaseOptions } from "./ProjectUseCaseOptions.js"
 import type { ProjectCanonical } from "./projectCanonicalSchema.js"
 import { projectList } from "./projectList.js"
 import { projectMigrate } from "./projectMigrate.js"
-import { projectOwnerAuthorize } from "./projectOwnerAuthorize.js"
+import { projectOwnerReadAuthorize } from "./projectOwnerReadAuthorize.js"
 import { projectRevisionValidate } from "./projectRevisionValidate.js"
 
 type ProjectListInput = {
@@ -42,7 +43,7 @@ export async function projectListUseCase(
   const owner = rawOwner === undefined ? undefined : rawOwner.trim()
 
   if (owner !== undefined) {
-    const authorizationR = await projectOwnerAuthorize(options.access, actor, owner)
+    const authorizationR = await projectOwnerReadAuthorize(options.access, actor, owner)
     if (!authorizationR.success) return authorizationR
 
     const snapshotR = await options.repository.read()
@@ -66,7 +67,9 @@ export async function projectListUseCase(
   const revisionR = projectRevisionValidate(snapshotR.data.revision, "projectListUseCase")
   if (!revisionR.success) return revisionR
 
-  const ownerRoles = new Map<string, Role | "shared-member" | undefined>([[actor.username, actorOwnerRoleR.data]])
+  const ownerRoles = new Map<string, Role | "shared-member" | "reader-all" | undefined>([
+    [actor.username, actorOwnerRoleR.data],
+  ])
   const visibleProjects: Project[] = []
   for (const project of snapshotR.data.projects) {
     let ownerRole = ownerRoles.get(project.owner)
@@ -77,7 +80,7 @@ export async function projectListUseCase(
       ownerRoles.set(project.owner, ownerRole)
     }
 
-    const authorizationR = projectAuthorize(actor, project.owner, ownerRole)
+    const authorizationR = projectReadAuthorize(actor, project.owner, ownerRole)
     if (authorizationR.success) {
       visibleProjects.push(project)
       continue

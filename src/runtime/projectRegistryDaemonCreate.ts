@@ -1432,14 +1432,19 @@ export function projectRegistryDaemonCreate(options: ProjectRegistryDaemonOption
     const accessR = await baseSocketAccessResolve(username)
     if (!accessR.success) return accessR
     const access = accessR.data
+    const readAll = config.readAllIdentities.includes(username)
     return createResult({
       actorResolve: access.actorResolve,
       ownerRoleResolve: async (owner) => {
         const group = Object.hasOwn(config.sharedOwners, owner) ? config.sharedOwners[owner] : undefined
-        if (group === undefined) return access.ownerRoleResolve(owner)
+        if (group === undefined) {
+          if (readAll && owner !== username) return createResult("reader-all" as const)
+          return access.ownerRoleResolve(owner)
+        }
         const membersR = await groupMembersResolve(group)
         if (!membersR.success) return membersR
         if (membersR.data.includes(username)) return createResult("shared-member" as const)
+        if (readAll && owner !== username) return createResult("reader-all" as const)
         return access.ownerRoleResolve(owner)
       },
     })

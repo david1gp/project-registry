@@ -1848,6 +1848,11 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
     }
 
     if (route.kind === "fix-acl") {
+      // POST changes on-disk ACLs: an explicit write check, not the read path.
+      const actorR = await resolvedAccess.actorResolve()
+      if (!actorR.success) return resultErrorResponse(actorR, false, "projects")
+      const writeR = await projectOwnerAuthorize(resolvedAccess, actorR.data, owner)
+      if (!writeR.success) return resultErrorResponse(writeR, false, "projects")
       const projectR = await projectGetUseCase(useCaseOptions, { owner, name: route.name })
       if (!projectR.success) return resultErrorResponse(projectR, false, "projects")
       // Use the same local-route selector as Caddy generation: external and

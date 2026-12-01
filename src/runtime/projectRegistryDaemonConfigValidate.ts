@@ -134,6 +134,7 @@ export function projectRegistryDaemonConfigValidate(input: unknown): Result<Proj
     return createResult({
       ...parsed.output,
       mappedUsers: [...parsed.output.mappedUsers],
+      readAllIdentities: [...parsed.output.readAllIdentities],
       caddyInstances:
         parsed.output.caddyInstances === undefined ? undefined : caddyInstancesClone(parsed.output.caddyInstances),
       defaultUserDomains: { ...defaultUserDomainsR.data },

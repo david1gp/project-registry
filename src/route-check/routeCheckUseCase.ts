@@ -1,6 +1,7 @@
 import { createResult, createResultErrorCode, type PromiseResult } from "#result"
 import type { ProjectKey } from "../project/projectKey.js"
 import { projectGetUseCase } from "../project/projectGetUseCase.js"
+import { projectOwnerAuthorize } from "../project/projectOwnerAuthorize.js"
 import type { ProjectUseCaseOptions } from "../project/ProjectUseCaseOptions.js"
 import { routeCheckProbe, type RouteCheckProbeRow } from "./routeCheckProbe.js"
 
@@ -32,6 +33,11 @@ export async function routeCheckUseCase(
 ): PromiseResult<RouteCheckUseCaseResult> {
   const op = "routeCheckUseCase"
   const probe = deps.probe ?? routeCheckProbe
+  // Host probes stay owner-only: reader-all cannot pass this strict check.
+  const actorR = await options.access.actorResolve()
+  if (!actorR.success) return actorR
+  const ownerR = await projectOwnerAuthorize(options.access, actorR.data, key.owner)
+  if (!ownerR.success) return ownerR
   const projectR = await projectGetUseCase(options, { owner: key.owner, name: key.name })
   if (!projectR.success) return projectR
   const served = projectR.data.project.services.filter(

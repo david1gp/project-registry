@@ -19,7 +19,7 @@ function actorIsValid(actor: Actor): boolean {
 export function projectAuthorize(
   actor: Actor,
   owner: string,
-  ownerRole: Role | "shared-member" | undefined,
+  ownerRole: Role | "shared-member" | "reader-all" | undefined,
 ): Result<void> {
   const op = "projectAuthorize"
   if (!actorIsValid(actor))

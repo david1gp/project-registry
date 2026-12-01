@@ -159,10 +159,13 @@ type AccessFake = ProjectAccess & {
   ownerCalls: string[]
   actorCalls: number
   actorResult?: Result<Actor>
-  ownerResult?: Result<Role | undefined>
+  ownerResult?: Result<Role | "shared-member" | "reader-all" | undefined>
 }
 
-function accessCreate(actor: Actor, ownerRoles: Record<string, Role | "shared-member" | undefined> = {}): AccessFake {
+function accessCreate(
+  actor: Actor,
+  ownerRoles: Record<string, Role | "shared-member" | "reader-all" | undefined> = {},
+): AccessFake {
   const access: AccessFake = {
     ownerCalls: [] as string[],
     actorCalls: 0,
@@ -170,7 +173,7 @@ function accessCreate(actor: Actor, ownerRoles: Record<string, Role | "shared-me
       access.actorCalls += 1
       return access.actorResult ?? createResult(actor)
     },
-    ownerRoleResolve: async (owner: string): Promise<Result<Role | "shared-member" | undefined>> => {
+    ownerRoleResolve: async (owner: string): Promise<Result<Role | "shared-member" | "reader-all" | undefined>> => {
       access.ownerCalls.push(owner)
       return access.ownerResult ?? createResult(ownerRoles[owner])
     },
@@ -1561,5 +1564,83 @@ describe("project use cases", () => {
       expect(unknownProject).toMatchObject({ success: false, code: "projects.not-found" })
       expect(repository.calls.edit).toHaveLength(0)
     })
+  })
+})
+
+describe("reader-all role", () => {
+  const readerActor = { subject: "reader-subject", username: "projects", role: "own" as const }
+  const readerRoles = (owners: string[]): Record<string, Role | "shared-member" | "reader-all" | undefined> =>
+    Object.fromEntries([["projects", "own"], ...owners.map((owner) => [owner, "reader-all"])])
+
+  test("owner-less list includes every owner with the owner field", async () => {
+    const repository = repositoryCreate([
+      project("leo", "alpha"),
+      project("david", "beta"),
+      project("shared", "gamma"),
+      project("projects", "own"),
+    ])
+    const access = accessCreate(readerActor, readerRoles(["leo", "david", "shared"]))
+    const listed = await projectListUseCase(useCaseOptions(repository, access))
+    expect(listed.success).toBe(true)
+    if (!listed.success) return
+    expect(listed.data.projects.map((item) => [item.owner, item.name]).sort()).toEqual([
+      ["david", "beta"],
+      ["leo", "alpha"],
+      ["projects", "own"],
+      ["shared", "gamma"],
+    ])
+    expect(listed.data.projects.every((item) => typeof item.owner === "string")).toBe(true)
+  })
+
+  test("per-owner list and get and history are readable", async () => {
+    const repository = repositoryCreate([project("leo", "alpha"), project("leo", "beta")])
+    const access = accessCreate(readerActor, readerRoles(["leo"]))
+    const perOwner = await projectListUseCase(useCaseOptions(repository, access), { owner: "leo" })
+    expect(perOwner).toMatchObject({ success: true, data: { projects: [{ owner: "leo" }, { owner: "leo" }] } })
+    const got = await projectGetUseCase(useCaseOptions(repository, access), { owner: "leo", name: "alpha" })
+    expect(got.success).toBe(true)
+    const history = await projectHistory(useCaseOptions(repository, access), { owner: "leo", name: "alpha" }, 5)
+    expect(history.success).toBe(true)
+    expect(repository.calls.history).toEqual([{ key: { owner: "leo", name: "alpha" }, limit: 5 }])
+  })
+
+  test("every write path is forbidden for reader-all", async () => {
+    const repository = repositoryCreate([project("leo", "alpha")])
+    const access = accessCreate(readerActor, readerRoles(["leo"]))
+    const options = useCaseOptions(repository, access, { from: 3000, to: 3999 })
+    const key = { owner: "leo", name: "alpha" }
+    const created = await projectCreate(
+      options,
+      { owner: "leo", name: "new-one" },
+      { expectedRevision: currentRevision },
+    )
+    const edited = await projectEdit(
+      options,
+      key,
+      { owner: "leo", name: "alpha", description: "x" },
+      {
+        expectedRevision: currentRevision,
+      },
+    )
+    const deleted = await projectDelete(options, key, { expectedRevision: currentRevision })
+    const serviceDeleted = await projectServiceDelete(options, key, "default", { expectedRevision: currentRevision })
+    const moved = await projectMove(options, key, "david", undefined, { expectedRevision: currentRevision })
+    for (const result of [created, edited, deleted, serviceDeleted, moved]) {
+      expect(result).toMatchObject({ success: false, code: "projects.forbidden" })
+    }
+    expect(repository.calls.create).toHaveLength(0)
+    expect(repository.calls.edit).toHaveLength(0)
+    expect(repository.calls.delete).toHaveLength(0)
+    expect(repository.calls.transact).toHaveLength(0)
+  })
+
+  test("reader-all never widens into other roles or unlisted reads", async () => {
+    const repository = repositoryCreate([project("leo", "alpha")])
+    const access = accessCreate(readerActor, { leo: "reader-all" })
+    const listed = await projectListUseCase(useCaseOptions(repository, access), { owner: "leo" })
+    expect(listed.success).toBe(true)
+    const strangerAccess = accessCreate({ subject: null, username: "nobody", role: undefined }, { leo: "reader-all" })
+    const denied = await projectGetUseCase(useCaseOptions(repository, strangerAccess), { owner: "leo", name: "alpha" })
+    expect(denied).toMatchObject({ success: false })
   })
 })

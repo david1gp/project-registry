@@ -250,3 +250,24 @@ test("parses and validates shared owner and credential alias mappings", () => {
     }
   }
 })
+
+describe("read-all identities configuration", () => {
+  test("defaults to an empty list and parses a comma list", () => {
+    const base = { PROJECT_REGISTRY_REPOSITORY_PATH: "/tmp/repo" }
+    expect(projectRegistryDaemonConfigFromEnv(base)).toMatchObject({ success: true, data: { readAllIdentities: [] } })
+    expect(
+      projectRegistryDaemonConfigFromEnv({ ...base, PROJECT_REGISTRY_READ_ALL_IDENTITIES: " projects , reader " }),
+    ).toMatchObject({ success: true, data: { readAllIdentities: ["projects", "reader"] } })
+  })
+
+  test("rejects duplicate and invalid identities", () => {
+    const base = { PROJECT_REGISTRY_REPOSITORY_PATH: "/tmp/repo" }
+    expect(
+      projectRegistryDaemonConfigFromEnv({ ...base, PROJECT_REGISTRY_READ_ALL_IDENTITIES: "projects,projects" })
+        .success,
+    ).toBe(false)
+    expect(
+      projectRegistryDaemonConfigFromEnv({ ...base, PROJECT_REGISTRY_READ_ALL_IDENTITIES: "bad name" }).success,
+    ).toBe(false)
+  })
+})
