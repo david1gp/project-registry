@@ -49,9 +49,11 @@ dev servers. Never run `bun run dev` on the preview port by hand.
 Each user can run one dev server per checkout, including git worktrees anywhere
 (e.g. `/tmp`), provided they belong to the project in an allowed dev root. Run
 `dev up` in the checkout, or pass `--dir <path>`; the current directory is the
-default. The output includes `DEV_DIR` and `DEV_URL`. `dev ls` shows `DIR` and
+default. An invalid implicit cwd falls back to the registered main checkout
+(`--root` selects the fallback); an invalid explicit `--dir` is an error. The output includes `DEV_DIR` and `DEV_URL`. `dev ls` shows `DIR` and
 `INSTANCE`; the server receives `PROJECT_REGISTRY_DEV_INSTANCE` (`main` or
-`wt<hash>`), useful for separating data. The per-user live lease limit is set by
+`wt<hash8>`, where hash8 is the first eight hex characters of the SHA-256 of
+the checkout realpath), useful for separating data. The per-user live lease limit is set by
 `PROJECT_REGISTRY_DEV_MAX_LEASES_PER_USER` on the daemon (default 8).
 
 Run `project-registry dev down <project>` from the same checkout (or use `--dir`)

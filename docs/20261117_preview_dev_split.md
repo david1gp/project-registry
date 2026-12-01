@@ -27,10 +27,12 @@ deployments that must never share a port, domain, or env file.
 - One server per checkout per user: run `dev up` in the main checkout or any git
   worktree of the project, including under `/tmp`. The cwd selects the checkout;
   `--dir <path>` overrides it. The checkout must belong to a project in an allowed
-  dev root. Outside a git checkout, the registered main checkout is used (`--root`
-  selects the fallback root). `dev up` prints `DEV_DIR` and `DEV_URL`; `dev ls`
+  dev root. An invalid implicit cwd falls back to the registered main checkout
+  (`--root` selects the fallback root); an invalid explicit `--dir` is an error.
+  `dev up` prints `DEV_DIR` and `DEV_URL`; `dev ls`
   shows `DIR` and `INSTANCE`. The unit receives `PROJECT_REGISTRY_DEV_INSTANCE`
-  (`main` or `wt<hash>`). The daemon's `PROJECT_REGISTRY_DEV_MAX_LEASES_PER_USER`
+  (`main` or `wt<hash8>`, with hash8 the first eight hex characters of SHA-256
+  of the checkout realpath). The daemon's `PROJECT_REGISTRY_DEV_MAX_LEASES_PER_USER`
   limits live leases per user (default 8).
 - `dev down <project>` selects the cwd checkout or `--dir`; if it has no lease,
   the only remaining lease is stopped, or multiple leases require a selection.
