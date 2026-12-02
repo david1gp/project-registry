@@ -20,6 +20,7 @@ type Options = {
   filePath?: string
   configPath?: string
   gitCommonDir?: (directory: string) => string | undefined
+  gitFileRead?: (path: string) => Promise<string>
   read?: (path: string) => Promise<string>
   realpath?: (path: string) => Promise<string>
 }
@@ -112,10 +113,40 @@ export async function docsOwnerConfigResolve(options: Options): Promise<Result<s
     })
   for (const directory of [fileDir, cwd]) {
     if (!directory) continue
-    const commonDir = gitCommonDir(directory)
-    if (!commonDir || !isAbsolute(commonDir) || commonDir.split(sep).pop() !== ".git") continue
-    const owner = match([dirname(resolve(commonDir))])
-    if (owner !== undefined) return createResult(owner)
+    let commonDir: string | undefined
+    try {
+      commonDir = gitCommonDir(directory)
+    } catch {
+      // A broken Git installation must not prevent owner resolution.
+    }
+    if (commonDir) {
+      if (!isAbsolute(commonDir) || commonDir.split(sep).pop() !== ".git") continue
+      const owner = match([dirname(resolve(commonDir))])
+      if (owner !== undefined) return createResult(owner)
+      continue
+    }
+    let current = resolve(directory)
+    while (true) {
+      try {
+        const text = await (options.gitFileRead ?? ((path) => readFile(path, "utf8")))(join(current, ".git"))
+        const gitdir = /^gitdir:\s*(.+?)\s*$/im.exec(text)?.[1]
+        if (gitdir) {
+          const gitPath = resolve(current, gitdir)
+          const parts = gitPath.split(sep)
+          const candidate = parts.at(-3) === ".git" && parts.at(-2) === "worktrees"
+            ? dirname(dirname(dirname(gitPath)))
+            : gitPath
+          const owner = match([candidate])
+          if (owner !== undefined) return createResult(owner)
+        }
+        break
+      } catch {
+        // Missing, inaccessible, or directory-valued .git entries are ignored.
+      }
+      const parent = dirname(current)
+      if (parent === current) break
+      current = parent
+    }
   }
   return createResult(undefined)
 }

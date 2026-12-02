@@ -16,7 +16,7 @@ Commands:
   history [--limit <n>]
   docs <path> [--http] [--owner <owner>]
   docs <name> <path> [--http]
-  docs <path> publishes local Markdown to the owner selected by --owner, cwd config rules, or $USER
+  docs <path> selects owner by --owner, input file location, cwd, git worktree/main repo, then $USER
   docs <name> <path> requests docs from the explicitly named project
   In-cwd relative paths keep normalized hierarchy; absolute or outside-cwd paths publish by basename.
   Page paths allow only route-safe ASCII letters, digits, ., _, -, and /; index.md is reserved.

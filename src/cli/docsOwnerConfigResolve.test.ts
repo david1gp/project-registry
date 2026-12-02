@@ -176,6 +176,35 @@ describe("docs owner config", () => {
     }
   })
 
+  test("finds the main repository from a worktree with missing metadata", async () => {
+    const root = await mkdtemp(join(tmpdir(), "docs-owner-pruned-"))
+    try {
+      await mkdir(join(root, "docs"))
+      await writeFile(join(root, ".git"), "gitdir: /projects/filmschauspielschule/.git/worktrees/nonexistent\n")
+      expect(await docsOwnerConfigResolve({
+        environment, cwd: "/tmp", filePath: join(root, "docs", "x.md"), read,
+        gitCommonDir: () => undefined,
+      })).toMatchObject({ success: true, data: "leo" })
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("uses a non-worktree gitdir as a fallback and keeps cwd precedence", async () => {
+    const options = {
+      environment, cwd: "/tmp", filePath: "/outside/docs/x.md", read,
+      gitCommonDir: () => undefined,
+      gitFileRead: async (path: string) => {
+        if (path === "/outside/.git") return "gitdir: /projects/custom-metadata\n"
+        throw new Error("missing")
+      },
+    }
+    expect(await docsOwnerConfigResolve(options)).toMatchObject({ success: true, data: "leo" })
+    expect(await docsOwnerConfigResolve({ ...options, cwd: "/projects/special" })).toMatchObject({
+      success: true, data: "special",
+    })
+  })
+
   test("explicit owner skips even an invalid config", async () => {
     const requests: string[] = []
     expect(
