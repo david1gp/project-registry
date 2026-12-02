@@ -40,6 +40,7 @@ Project create/edit options:
   --port <port>              Upstream port (create allocates one when omitted)
   --domain <hostname>        Domain; repeat to provide multiple domains; defaults to the configured user domain
   --path <path>              Static/docs filesystem path (defaults to the current directory)
+  --docs-path <path>         Docs filesystem root served by Caddy (absolute path; edit with --service)
   --name <name>              Project name (defaults to the path folder name)
   --service <id>             Service of the project to create, edit or delete (create defaults to 'default');
                              sibling services keep their domains, port, and Caddy settings

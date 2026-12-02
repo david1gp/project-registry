@@ -329,6 +329,45 @@ describe("projectRegistryCliArgumentsParse", () => {
     })
   })
 
+  test("edits a service docs root with --docs-path", () => {
+    const edited = projectRegistryCliArgumentsParse([
+      "project",
+      "edit",
+      "sales",
+      "--service=sales-web-prod",
+      "--docs-path",
+      "/projects/sales/docs",
+    ])
+
+    expect(edited).toEqual({
+      success: true,
+      data: {
+        command: {
+          kind: "project-edit",
+          name: "sales",
+          service: "sales-web-prod",
+          caddy: { docsPath: "/projects/sales/docs" },
+        },
+        json: false,
+        socket: undefined,
+      },
+    })
+  })
+
+  test("rejects --docs-path without a value", () => {
+    const result = projectRegistryCliArgumentsParse([
+      "project",
+      "edit",
+      "sales",
+      "--service",
+      "x",
+      "--docs-path",
+      "--json",
+    ])
+
+    expect(result.success).toBe(false)
+  })
+
   test("clears oidc paths on edit", () => {
     const cleared = projectRegistryCliArgumentsParse(["project", "edit", "site", "--clear-oidc-paths"])
 

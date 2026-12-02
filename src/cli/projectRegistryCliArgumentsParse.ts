@@ -80,6 +80,7 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
   let noDns = false
   let port: number | undefined
   let path: string | undefined
+  let docsPath: string | undefined
   let owner: string | undefined
   let toOwner: string | undefined
   let sourcePathRewrite: { from: string; to: string } | undefined
@@ -177,6 +178,7 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
       "--port",
       "--domain",
       "--path",
+      "--docs-path",
       "--kind",
       "--access",
       "--network-visibility",
@@ -277,6 +279,12 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
       if (option === "--path") {
         if (value === undefined || value.startsWith("-")) return createResultError(op, "Option --path requires a path.")
         path = value
+        continue
+      }
+      if (option === "--docs-path") {
+        if (value === undefined || value.startsWith("-"))
+          return createResultError(op, "Option --docs-path requires a path.")
+        docsPath = value
         continue
       }
       if (option === "--to-owner") {
@@ -529,6 +537,7 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
   if (port !== undefined) caddy.port = port
   if (domains.length > 0) caddy.domains = domains
   if (path !== undefined) caddy.path = path
+  if (docsPath !== undefined) caddy.docsPath = docsPath
   if (kind !== undefined) caddy.kind = kind
   if (access !== undefined) caddy.access = access
   if (networkVisibility !== undefined) caddy.networkVisibility = networkVisibility
