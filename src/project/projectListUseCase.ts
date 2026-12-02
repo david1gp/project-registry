@@ -67,7 +67,7 @@ export async function projectListUseCase(
   const revisionR = projectRevisionValidate(snapshotR.data.revision, "projectListUseCase")
   if (!revisionR.success) return revisionR
 
-  const ownerRoles = new Map<string, Role | "shared-member" | "reader-all" | undefined>([
+  const ownerRoles = new Map<string, Role | "shared-member" | "reader-all" | "writer-all" | undefined>([
     [actor.username, actorOwnerRoleR.data],
   ])
   const visibleProjects: Project[] = []

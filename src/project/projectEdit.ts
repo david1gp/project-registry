@@ -11,7 +11,7 @@ import { projectKeyEqual } from "./projectKeyEqual.js"
 import { projectMigrate } from "./projectMigrate.js"
 import { projectMutationExpectedRevision } from "./projectMutationExpectedRevision.js"
 import { projectNetworkVisibilityDefault } from "./projectNetworkVisibilityDefault.js"
-import { projectOwnerAuthorize } from "./projectOwnerAuthorize.js"
+import { projectOwnerWriteAuthorize } from "./projectOwnerWriteAuthorize.js"
 import {
   projectTailscalePrivateRouteDomains,
   projectTailscalePrivateRoutesValidate,
@@ -184,7 +184,7 @@ export async function projectEdit(
   const actorR = await options.access.actorResolve()
   if (!actorR.success) return actorR
 
-  const authorizationR = await projectOwnerAuthorize(options.access, actorR.data, key.owner)
+  const authorizationR = await projectOwnerWriteAuthorize(options.access, actorR.data, key.owner)
   if (!authorizationR.success) return authorizationR
 
   if (projectInputIdentityMatches(input, key) === false) {

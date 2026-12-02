@@ -281,6 +281,13 @@ export const projectRegistryDaemonConfigSchema = a.strictObject({
     ),
     [],
   ),
+  writeAllIdentities: a.optional(
+    a.pipe(
+      a.array(usernameSchema),
+      a.check((users) => new Set(users).size === users.length, "write-all identities must be unique"),
+    ),
+    [],
+  ),
   credentialOwnerAliases: a.optional(a.record(usernameSchema, usernameSchema), {}),
   defaultUserDomains: a.optional(a.record(usernameSchema, a.pipe(a.string(), a.minLength(1))), {}),
   docsPublishers: a.optional(a.record(usernameSchema, a.array(usernameSchema)), {}),

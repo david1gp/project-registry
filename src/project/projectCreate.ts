@@ -6,7 +6,7 @@ import type { ProjectUseCaseOptions } from "./ProjectUseCaseOptions.js"
 import { projectCanonicalNormalize } from "./projectCanonicalNormalize.js"
 import { projectMutationExpectedRevision } from "./projectMutationExpectedRevision.js"
 import { projectNetworkVisibilityDefault } from "./projectNetworkVisibilityDefault.js"
-import { projectOwnerAuthorize } from "./projectOwnerAuthorize.js"
+import { projectOwnerWriteAuthorize } from "./projectOwnerWriteAuthorize.js"
 import { projectTailscalePrivateRoutesValidate } from "./projectTailscalePrivateRoutesValidate.js"
 
 function projectCreateVisibilityDefaultApply(input: unknown, owner: string): unknown {
@@ -85,7 +85,7 @@ export async function projectCreate(
   const owner = projectInputOwner(input)
   if (owner === undefined) return createResultErrorCode(op, "project owner is required", "request.invalid")
 
-  const authorizationR = await projectOwnerAuthorize(options.access, actorR.data, owner)
+  const authorizationR = await projectOwnerWriteAuthorize(options.access, actorR.data, owner)
   if (!authorizationR.success) return authorizationR
 
   const snapshotR = await options.repository.read()

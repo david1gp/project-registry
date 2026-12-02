@@ -15,6 +15,7 @@ export type ProjectRegistryDaemonConfig = {
   mappedUsers: readonly string[]
   sharedOwners: Readonly<Record<string, string>>
   readAllIdentities: readonly string[]
+  writeAllIdentities: readonly string[]
   credentialOwnerAliases: Readonly<Record<string, string>>
   defaultUserDomains: Readonly<Record<string, string>>
   docsPublishers: Readonly<Record<string, readonly string[]>>

@@ -11,15 +11,16 @@ const actorRoles: readonly Role[] = ["own", "admin", "superadmin"]
 export function projectReadAuthorize(
   actor: Actor,
   owner: string,
-  ownerRole: Role | "shared-member" | "reader-all" | undefined,
+  ownerRole: Role | "shared-member" | "reader-all" | "writer-all" | undefined,
 ): Result<void> {
   const op = "projectReadAuthorize"
-  if (ownerRole !== "reader-all") return projectAuthorize(actor, owner, ownerRole)
+  if (ownerRole !== "reader-all" && ownerRole !== "writer-all") return projectAuthorize(actor, owner, ownerRole)
   if (
     typeof actor !== "object" ||
     actor === null ||
     typeof actor.username !== "string" ||
     actor.username.length === 0 ||
+    !(actor.subject === null || (typeof actor.subject === "string" && actor.subject.length > 0)) ||
     !actorRoles.includes(actor.role as Role) ||
     typeof owner !== "string" ||
     owner.length === 0

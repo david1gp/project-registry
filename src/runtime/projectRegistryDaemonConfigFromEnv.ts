@@ -55,6 +55,7 @@ export function projectRegistryDaemonConfigFromEnv(
       "PROJECT_REGISTRY_USERS",
       "PROJECT_REGISTRY_SHARED_OWNERS",
       "PROJECT_REGISTRY_READ_ALL_IDENTITIES",
+      "PROJECT_REGISTRY_WRITE_ALL_IDENTITIES",
       "PROJECT_REGISTRY_CREDENTIAL_OWNER_ALIASES",
       "PROJECT_REGISTRY_DEFAULT_USER_DOMAINS",
       "PROJECT_REGISTRY_DOCS_PUBLISHERS",
@@ -328,9 +329,15 @@ export function projectRegistryDaemonConfigFromEnv(
             .map((identity) => identity.trim())
             .filter(Boolean)
 
+    const writeAllIdentities = (values.PROJECT_REGISTRY_WRITE_ALL_IDENTITIES ?? "")
+      .split(",")
+      .map((identity) => identity.trim())
+      .filter(Boolean)
+
     return projectRegistryDaemonConfigValidate({
       sharedOwners: mappings.PROJECT_REGISTRY_SHARED_OWNERS,
       readAllIdentities,
+      writeAllIdentities,
       credentialOwnerAliases: mappings.PROJECT_REGISTRY_CREDENTIAL_OWNER_ALIASES,
       mode,
       ...(localDomainsEnabled === true

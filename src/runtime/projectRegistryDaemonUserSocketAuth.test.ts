@@ -10,7 +10,7 @@ import { projectRegistryDaemonOpen } from "./projectRegistryDaemonOpen.js"
 import { projectRegistryDaemonPosixDefault } from "./projectRegistryDaemonPosixDefault.js"
 import { projectRegistryDaemonServerDefault } from "./projectRegistryDaemonServerDefault.js"
 
-async function harnessCreate({ readAll = false }: { readAll?: boolean } = {}) {
+async function harnessCreate({ readAll = false, writeAll = false }: { readAll?: boolean; writeAll?: boolean } = {}) {
   // Socket ancestors must not be group/world writable; /tmp is unsuitable.
   const directory = await mkdtemp(join(homedir(), ".registry-socket-auth-test-"))
   const owner = userInfo().username
@@ -58,6 +58,7 @@ async function harnessCreate({ readAll = false }: { readAll?: boolean } = {}) {
       mappedUsers: [owner],
       sharedOwners: { shared: "fixture-group" },
       readAllIdentities: readAll ? [owner] : [],
+      writeAllIdentities: writeAll ? [owner] : [],
       socketDirectory,
       serverIp: "127.0.0.1",
       cloudflareDns: { enabled: false },
@@ -231,6 +232,26 @@ test("shared socket membership is checked on each request without exposing priva
     const denied = await harness.request(shared)
     expect(denied.ok).toBe(false)
     expect(await denied.json()).toMatchObject({ success: false })
+    expect((await harness.request(`/api/v1/users/${harness.owner}/projects`)).status).toBe(200)
+  } finally {
+    await harness.close()
+  }
+})
+
+test("write-all identity can create and edit other owners without ACL or delete privileges", async () => {
+  const harness = await harnessCreate({ writeAll: true })
+  try {
+    const other = harness.owner === "root" ? "nobody" : "root"
+    const path = `/api/v1/users/${other}/projects`
+    const listed = await harness.request(path)
+    expect(listed.status).toBe(200)
+    const initial = await listed.json() as { data: { revision: string } }
+    expect((await harness.request(path, "POST", { expectedRevision: initial.data.revision, name: "writer-test" })).status).toBe(201)
+    const snapshot = await harness.repository.read()
+    if (!snapshot.success) throw new Error(snapshot.errorMessage)
+    expect((await harness.request(`${path}/writer-test`, "PATCH", { expectedRevision: snapshot.data.revision, labels: { section: "test" } })).status).toBe(200)
+    expect((await harness.request(`${path}/writer-test/fix-acl`, "POST", {})).status).toBe(403)
+    expect((await harness.request(`${path}/writer-test`, "DELETE", {})).status).toBe(403)
     expect((await harness.request(`/api/v1/users/${harness.owner}/projects`)).status).toBe(200)
   } finally {
     await harness.close()
