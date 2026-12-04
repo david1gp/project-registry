@@ -161,7 +161,12 @@ function projectEditCanonicalInput(existing: ProjectCanonical, input: unknown): 
   const selectedIndex = selectedService === undefined ? -1 : existing.services.indexOf(selectedService)
   const services = [...existing.services]
   if (defaultService !== undefined && selectedIndex >= 0 && selectedService !== undefined) {
-    services[selectedIndex] = { ...defaultService, id: selectedService.id, ownership: selectedService.ownership }
+    services[selectedIndex] = {
+      ...selectedService,
+      ...defaultService,
+      id: selectedService.id,
+      ownership: selectedService.ownership,
+    }
   } else if (defaultService !== undefined && selectedIndex < 0) {
     services.push(defaultService)
   }

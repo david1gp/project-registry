@@ -549,6 +549,37 @@ describe("project use cases", () => {
     })
   })
 
+  test("preserves managed and dev settings on legacy label-only and caddy edits", async () => {
+    const canonicalR = projectMigrate({
+      schemaVersion: 2,
+      owner: "alice",
+      name: "catalog",
+      services: [
+        {
+          id: "default",
+          units: [],
+          ownership: "registry",
+          caddy: { port: 3000, domains: ["catalog.example"] },
+          dev: { command: "vite --port {port}" },
+          service: { command: "bun run start", envFile: ".env", autostart: true },
+        },
+      ],
+    })
+    if (!canonicalR.success) throw new Error(canonicalR.errorMessage)
+    const repository = repositoryCreate([canonicalR.data])
+    const access = accessCreate({ subject: "alice-subject", username: "alice", role: "own" }, { alice: "own" })
+    for (const patch of [{ labels: { logo: "logo.svg" } }, { caddy: { port: 3001 } }]) {
+      const result = await projectEdit(useCaseOptions(repository, access), { owner: "alice", name: "catalog" }, patch, {
+        expectedRevision: currentRevision,
+      })
+      expect(result.success).toBe(true)
+      expect((repository.projects[0] as Project).services[0]).toMatchObject({
+        dev: { command: "vite --port {port}" },
+        service: { command: "bun run start", envFile: ".env", autostart: true },
+      })
+    }
+  })
+
   test("replaces labels only when labels are included in an edit", async () => {
     const repository = repositoryCreate([project("alice", "catalog")])
     repository.projects[0] = { ...repository.projects[0]!, labels: { team: "platform", tier: "gold" } }
