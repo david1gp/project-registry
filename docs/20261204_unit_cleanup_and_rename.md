@@ -59,4 +59,4 @@ Tasks:
 ## Status
 
 - Phase 1: done and verified in services UI. Backups in `~david`/`~leo/legacy-units-backup-20261204/`; kept live (unreferenced now): system `coding-configurator(-applier)`, musa `services.service`, david tg-timer jobs. Leftover harmless `systemdManager` on 3 services (API can't unset).
-- Phase 2: task 6 on branch `managed-service-unit-rename-cleanup` (worktree /home/david/.t3code/worktrees/project-registry/66db96bd-7442f5046d1f957f); redesign to operator migration script in progress (reviews: docs/20261204_review_unit_rename.md, _2.md). Task 7 done on branches `unit-name-transition`: services `/tmp/david/wt/services` (a273d5e), site-crawler `/tmp/tmp.7T1IKZ3qeh/site-crawler` (f951ebe, sudoers already live), dev-servers `/tmp/tmp.xDRysMYlxx/dev-servers` (5a6baf8).
+- Phase 2: task 6 merged to main (c07819a; reviews _1.._4 addressed). Task 7 live (consumers legacy-first: services 68ad84a, site-crawler b99fb84 + sudoers, dev-servers ec9949b). Task 8: deploying daemon.
