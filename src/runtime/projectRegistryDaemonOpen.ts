@@ -5,15 +5,16 @@ import type { CaddyConfig } from "../caddy/CaddyConfig.js"
 import { caddyApplicationCreate } from "../caddy/caddyApplicationCreate.js"
 import { caddyConfigBaseMerge } from "../caddy/caddyConfigBaseMerge.js"
 import { caddyConfigBaseRead } from "../caddy/caddyConfigBaseRead.js"
+import { caddyConfigTlsMinimumApply } from "../caddy/caddyConfigTlsMinimumApply.js"
 import { caddyInstanceTargetsResolve } from "../caddy/caddyInstanceTargetsResolve.js"
 import { caddyProcessRunnerAsUser } from "../caddy/caddyProcessRunnerAsUser.js"
+import { devLeaseTrackingCreate } from "../dev/devLeaseTrackingCreate.js"
+import { devLeaseTrackingFilesystemDefault } from "../dev/devLeaseTrackingFilesystemDefault.js"
+import { devLeaseTrackingPath } from "../dev/devLeaseTrackingPath.js"
 import { posixUserDirectoryCreate } from "../identity/posixUserDirectoryCreate.js"
 import { localDomainsCaddyConfigReconcileCreate } from "../local-domains/localDomainsCaddyConfigReconcileCreate.js"
 import { projectPrivateTlsGateStateCreate } from "../project/projectPrivateTlsGate.js"
 import { projectRepositoryOpen } from "../project-store/projectRepositoryOpen.js"
-import { devLeaseTrackingCreate } from "../dev/devLeaseTrackingCreate.js"
-import { devLeaseTrackingFilesystemDefault } from "../dev/devLeaseTrackingFilesystemDefault.js"
-import { devLeaseTrackingPath } from "../dev/devLeaseTrackingPath.js"
 import { sessionStoreCreate } from "../session/sessionStoreCreate.js"
 import { tokenReferenceStoreCreate } from "../session/tokenReferenceStoreCreate.js"
 import { zitadelIdentityDirectoryCreate } from "../zitadel/zitadelIdentityDirectoryCreate.js"
@@ -191,18 +192,19 @@ export async function projectRegistryDaemonOpen(
           repository: repositoryR.data,
           ...(targets === undefined
             ? {
-                ...(baseR.data === undefined && localReconcile === undefined
-                  ? {}
-                  : {
-                      configReconcile: async (generated, projects) => {
-                        // No baseline ownership is inferred from Registry/services metadata.
-                        // Runtime intentionally grants no managedHosts replacement authority.
-                        const mergedR = caddyConfigBaseMerge(generated, { baseConfig: baseR.data })
-                        if (!mergedR.success) return mergedR
-                        const merged = mergedR.data as unknown as CaddyConfig
-                        return localReconcile === undefined ? createResult(merged) : localReconcile(merged, projects)
-                      },
-                    }),
+                ...{
+                  configReconcile: async (generated, projects) => {
+                    // No baseline ownership is inferred from Registry/services metadata.
+                    // Runtime intentionally grants no managedHosts replacement authority.
+                    const mergedR = caddyConfigBaseMerge(generated, { baseConfig: baseR.data })
+                    if (!mergedR.success) return mergedR
+                    const merged = mergedR.data as unknown as CaddyConfig
+                    const localR =
+                      localReconcile === undefined ? createResult(merged) : await localReconcile(merged, projects)
+                    if (!localR.success) return localR
+                    return createResult(caddyConfigTlsMinimumApply(localR.data, config.caddyTlsProtocolMin))
+                  },
+                },
                 configOptions: {
                   httpsListener: config.httpsListener,
                   oidc: config.oidc,
@@ -220,11 +222,7 @@ export async function projectRegistryDaemonOpen(
           loadTimeoutMs: config.loadTimeoutMs,
           // Local reconciliation can introduce new versioned TLS paths at startup.
           // Never assume those generated files are already loaded by Caddy.
-          initializeFromGeneratedConfig:
-            config.localDomains === undefined &&
-            instances.public.baseConfigPath === undefined &&
-            instances.private?.baseConfigPath === undefined &&
-            config.initializeFromGeneratedConfig,
+          initializeFromGeneratedConfig: false,
         })
       : createResult(options.caddyApplication)
   if (!caddyR.success) return caddyR

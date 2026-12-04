@@ -27,6 +27,7 @@ export type ProjectRegistryDaemonConfig = {
   caddyBinary: string
   caddyAdminUrl: string
   caddyBaseConfigPath?: string
+  caddyTlsProtocolMin: "tls1.2" | "tls1.3"
   caddyUser?: string
   caddyGroup?: string
   caddyAccessLogRoot?: string

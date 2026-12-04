@@ -299,6 +299,7 @@ export const projectRegistryDaemonConfigSchema = a.strictObject({
   caddyBinary: a.optional(a.pipe(a.string(), a.minLength(1)), "caddy"),
   caddyAdminUrl: a.optional(a.pipe(a.string(), a.minLength(1)), "http://localhost:2019"),
   caddyBaseConfigPath: a.optional(absolutePathSchema),
+  caddyTlsProtocolMin: a.optional(a.picklist(["tls1.2", "tls1.3"]), "tls1.3"),
   caddyUser: a.optional(caddyServiceIdentitySchema),
   caddyGroup: a.optional(caddyServiceIdentitySchema),
   caddyAccessLogRoot: a.optional(projectAccessLogRootSchema),

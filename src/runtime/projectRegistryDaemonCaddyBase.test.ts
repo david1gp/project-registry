@@ -36,6 +36,20 @@ test("preserved JSON environment is optional in root mode and rejects invalid pa
   })
 })
 
+test("TLS minimum defaults to 1.3 and rejects unsupported environment values", () => {
+  const env = { PROJECT_REGISTRY_REPOSITORY_PATH: "/tmp/repository" }
+  expect(projectRegistryDaemonConfigFromEnv(env)).toMatchObject({
+    success: true,
+    data: { caddyTlsProtocolMin: "tls1.3" },
+  })
+  expect(
+    projectRegistryDaemonConfigFromEnv({ ...env, PROJECT_REGISTRY_CADDY_TLS_PROTOCOL_MIN: "tls1.2" }),
+  ).toMatchObject({ success: true, data: { caddyTlsProtocolMin: "tls1.2" } })
+  expect(
+    projectRegistryDaemonConfigFromEnv({ ...env, PROJECT_REGISTRY_CADDY_TLS_PROTOCOL_MIN: "tls1.1" }).success,
+  ).toBe(false)
+})
+
 test("daemon preserves 78 baseline routes and TLS tags, certificates cover the merged host union, deletion needs no ownership history", async () => {
   const root = await mkdtemp(join(tmpdir(), "registry-base-compose-"))
   const hosts = Array.from({ length: 78 }, (_, index) => `baseline-${index}.dev`)
@@ -161,7 +175,7 @@ test("daemon preserves 78 baseline routes and TLS tags, certificates cover the m
         { certificate: first.data.certificatePath, key: first.data.privateKeyPath, tags: ["cert0"] },
       ])
       expect((loaded[0]!.apps.http.servers.srv0 as unknown as Record<string, unknown>).tls_connection_policies).toEqual(
-        base.apps.http.servers.srv0.tls_connection_policies,
+        base.apps.http.servers.srv0.tls_connection_policies.map((policy) => ({ ...policy, protocol_min: "tls1.3" })),
       )
       expect(await readFile(localDomains.hostsFilePath, "utf8")).toContain("127.0.0.1 baseline-0.dev\n")
       await writeFile(basePath, "invalid changed baseline")
@@ -206,7 +220,7 @@ test("daemon rejects unreadable, malformed and non-object preserved JSON before 
   }
 })
 
-test("base-only root mode does not enable mkcert or hosts and retains imported TLS unchanged", async () => {
+test("base-only root mode does not enable mkcert or hosts and preserves imported certificates", async () => {
   const root = await mkdtemp(join(tmpdir(), "registry-base-optout-"))
   const base = {
     apps: {
@@ -245,7 +259,18 @@ test("base-only root mode does not enable mkcert or hosts and retains imported T
     if (!daemonR.success) return
     try {
       expect((await daemonR.data.caddyApplication.startup()).success).toBe(true)
-      expect(loaded).toEqual([base])
+      expect(loaded).toEqual([
+        {
+          apps: {
+            ...base.apps,
+            http: {
+              servers: {
+                srv0: { ...base.apps.http.servers.srv0, tls_connection_policies: [{ protocol_min: "tls1.3" }] },
+              },
+            },
+          },
+        },
+      ])
       expect(await Bun.file(join(root, "hosts")).exists()).toBe(false)
     } finally {
       await daemonR.data.caddyApplication.stop()
