@@ -29,7 +29,7 @@ function fixture(settings: { timer?: boolean; enabled?: boolean; active?: boolea
       if (failures.has(call)) return { code: 1, stdout: "failure" }
       if (program === "ss") return { code: 0, stdout: listener ? `LISTEN 0 128 127.0.0.1:4310 0.0.0.0:* users:(("app",pid=${listenerPid},fd=3))` : "" }
       const [action] = args, name = args.at(-1)!
-      if (action === "is-enabled") return { code: 0, stdout: enabled.get(name) ? "enabled" : "disabled" }
+      if (action === "is-enabled") return files.has(`/units/${name}`) ? { code: 0, stdout: enabled.get(name) ? "enabled" : "disabled" } : { code: 4, stdout: "not-found" }
       if (action === "is-active") return { code: 0, stdout: states.get(name) ?? "inactive" }
       if (action === "show") return { code: 0, stdout: args.includes("ControlGroup") ? "/app" : "Tue 2026-01-01" }
       if (action === "enable") enabled.set(name, true)
@@ -83,11 +83,21 @@ describe("unit rename migration", () => {
     expect(f.calls).toContain("systemctl stop app.service")
     expect(f.calls).toContain("systemctl start proj-app.service")
   })
-  test("accepts a known rootless helper only with the legacy service inactive", async () => {
+  test("rejects a rootless helper listener outside the replacement cgroup", async () => {
     const f = fixture({ port: true }); f.setListenerPid("999"); f.files.set("/proc/999/comm", "rootlessport\n")
     await unitRenameRun(f.runner, options)
-    expect(state(f.files).status).toBe("cleaned")
-    expect(f.calls).toContain("systemctl is-active proj-app.service")
+    expect(state(f.files).status).toBe("failed")
+    expect(f.files.has("/units/proj-app.service")).toBe(true)
+  })
+  test("keeps legacy files when a done replacement lost its listener", async () => {
+    const f = fixture({ port: true }); f.setListener(false)
+    f.files.set("/state", JSON.stringify({ version: 1, groups: { app: { status: "done", units: { "proj-app.service": { enabled: "enabled", active: "active" } } } } }))
+    f.states.set("proj-app.service", "inactive"); f.states.set("app.service", "active")
+    f.enabled.set("proj-app.service", false); f.enabled.set("app.service", true)
+    const result = await unitRenameRun(f.runner, options)
+    expect(result.failures).toBe(1)
+    expect(state(f.files).status).toBe("done")
+    expect(f.files.has("/units/proj-app.service")).toBe(true)
   })
   test("rejects a foreign listener and restores the legacy service", async () => {
     const f = fixture({ port: true }); f.setListenerPid("999")
