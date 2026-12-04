@@ -74,6 +74,7 @@ export async function managedServiceReconcile(
   // resolve or collides): removal never touches these.
   const keep = new Set<string>(listed.conflicts.flatMap((unit) => [unit, unit.replace(/\.service$/, ".timer")]))
   const changed = new Set<string>()
+  const stopSettingsOnly = new Set<string>()
   const migrating = new Set<string>()
   // Container units need the service user's uid (/run/user/<uid>); resolved
   // once, only when some row asks for a container.
@@ -98,9 +99,15 @@ export async function managedServiceReconcile(
     let legacyMarked = false
     let legacyTimerMarked = false
     try {
-      const content = await filesystem.readPrefix(join(config.unitDirectory, legacy), Buffer.byteLength(managedServiceUnitMarker) + 1)
+      const content = await filesystem.readPrefix(
+        join(config.unitDirectory, legacy),
+        Buffer.byteLength(managedServiceUnitMarker) + 1,
+      )
       legacyMarked = content === managedServiceUnitMarker || content === `${managedServiceUnitMarker}\n`
-      const timerContent = await filesystem.readPrefix(join(config.unitDirectory, legacyTimer), Buffer.byteLength(managedServiceUnitMarker) + 1)
+      const timerContent = await filesystem.readPrefix(
+        join(config.unitDirectory, legacyTimer),
+        Buffer.byteLength(managedServiceUnitMarker) + 1,
+      )
       legacyTimerMarked = timerContent === managedServiceUnitMarker || timerContent === `${managedServiceUnitMarker}\n`
     } catch (error) {
       summary.failures.push(`${entry.unit}: ${failureMessage(error)}`)
@@ -189,6 +196,12 @@ export async function managedServiceReconcile(
       }
       if (current === renderR.data) summary.unchanged.push(entry.unit)
       else {
+        // These systemd stop properties take effect after daemon-reload; avoid
+        // disrupting a running service solely to apply them.
+        const withoutStopSettings = (value: string) => value.replace(/^(?:KillSignal|TimeoutStopSec)=.*\n/gm, "")
+        if (current !== undefined && withoutStopSettings(current) === withoutStopSettings(renderR.data)) {
+          stopSettingsOnly.add(entry.unit)
+        }
         await filesystem.writeAtomic(path, renderR.data)
         summary.written.push(entry.unit)
         changed.add(entry.unit)
@@ -216,7 +229,10 @@ export async function managedServiceReconcile(
   for (const name of existingNames) {
     if (keep.has(name)) continue
     try {
-      const content = await filesystem.readPrefix(join(config.unitDirectory, name), Buffer.byteLength(managedServiceUnitMarker) + 1)
+      const content = await filesystem.readPrefix(
+        join(config.unitDirectory, name),
+        Buffer.byteLength(managedServiceUnitMarker) + 1,
+      )
       if (content === managedServiceUnitMarker || content === `${managedServiceUnitMarker}\n`) stale.push(name)
     } catch (error) {
       summary.failures.push(`${name}: ${failureMessage(error)}`)
@@ -280,6 +296,7 @@ export async function managedServiceReconcile(
       continue
     }
     const written = changed.has(entry.unit)
+    if (stopSettingsOnly.has(entry.unit) && options.startup !== true) continue
     // Preserve unchanged runtime state except at daemon startup.
     if (!written && !(options.startup === true && summary.unchanged.includes(entry.unit))) continue
     if (!entry.managed.autostart) {
@@ -296,7 +313,10 @@ export async function managedServiceReconcile(
       continue
     }
     // Changed definitions restart; unchanged definitions only start at startup.
-    const startR = await managedServiceSystemctl(runner, [written ? "restart" : "start", entry.unit])
+    const startR = await managedServiceSystemctl(runner, [
+      written && !stopSettingsOnly.has(entry.unit) ? "restart" : "start",
+      entry.unit,
+    ])
     if (!startR.success) summary.failures.push(`${entry.unit}: ${startR.errorMessage}`)
     else summary.started.push(entry.unit)
   }

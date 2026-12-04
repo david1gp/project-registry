@@ -78,6 +78,20 @@ describe("managedServiceUnitRender", () => {
     )
   })
 
+  test("native Convex runners stop gracefully with SIGINT and a 120 second timeout", () => {
+    for (const args of [
+      ["/usr/local/libexec/wonder1-convex-preview", "archive"],
+      ["ops/convex/preview-native-run.bash"],
+    ]) {
+      const result = managedServiceUnitRender({ ...spec, command: "bash", args })
+      expect(result.success).toBe(true)
+      if (!result.success) continue
+      expect(lines(result.data)).toEqual(expect.arrayContaining(["KillSignal=SIGINT", "TimeoutStopSec=120"]))
+    }
+    const other = managedServiceUnitRender(spec)
+    expect(other.success && other.data).not.toContain("KillSignal=SIGINT")
+  })
+
   test("bare executables run through env so the configured PATH applies; no env file means no EnvironmentFile", () => {
     const { envFile: _envFile, ...withoutEnvFile } = spec
     const result = managedServiceUnitRender({ ...withoutEnvFile, command: "bun", args: ["run", "dev"] })

@@ -62,6 +62,12 @@ export function managedServiceUnitRender(spec: ManagedServiceUnitSpec): Result<s
   else return createResultError(op, "service command must be absolute or a bare executable name")
 
   const container = spec.container
+  // These runners exec the native Convex backend, which handles SIGINT, not SIGTERM.
+  const convexNative =
+    container === undefined &&
+    spec.command === "bash" &&
+    (spec.args[0] === "/usr/local/libexec/wonder1-convex-preview" ||
+      (spec.project === "archive" && spec.args[0] === "ops/convex/preview-native-run.bash"))
   if (container !== undefined && spec.schedule !== undefined)
     return createResultError(op, "scheduled container services are not supported")
   let execLines = [`ExecStart=${[...executable, ...spec.args].map(specifierEscape).join(" ")}`]
@@ -125,6 +131,7 @@ export function managedServiceUnitRender(spec: ManagedServiceUnitSpec): Result<s
     // A systemd stop sends SIGTERM and bun exits 143 on it. Both are a
     // clean stop, never a failure; real crashes still restart above.
     "SuccessExitStatus=143 SIGTERM",
+    ...(convexNative ? ["KillSignal=SIGINT", "TimeoutStopSec=120"] : []),
     `Slice=${spec.slice}`,
     ...(container === undefined ? [] : ["Delegate=yes", "KillMode=mixed", "TimeoutStopSec=60"]),
     ...(container === undefined ? ["NoNewPrivileges=yes"] : []),

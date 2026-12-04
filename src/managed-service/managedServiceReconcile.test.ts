@@ -74,13 +74,29 @@ describe("managedServiceReconcile", () => {
     const calls: RunnerCall[] = []
     const old = `${unitDirectory}/proj-archive-web.service`
     const filesystem = managedServiceFilesystemFake({ [old]: `${managedServiceUnitMarker}\n` })
-    const result = await managedServiceReconcile({ config: managedServiceConfigFixture, projects: [archive], runner: managedServiceRunnerFake(calls), filesystem, projectFilesystem, startup: true })
-    expect(result.success && result.data.failures).toEqual(["archive-web.service: pending rename; legacy unit is still installed"])
+    const result = await managedServiceReconcile({
+      config: managedServiceConfigFixture,
+      projects: [archive],
+      runner: managedServiceRunnerFake(calls),
+      filesystem,
+      projectFilesystem,
+      startup: true,
+    })
+    expect(result.success && result.data.failures).toEqual([
+      "archive-web.service: pending rename; legacy unit is still installed",
+    ])
     expect(filesystem.files.has(old)).toBe(true)
     expect(filesystem.files.get(archiveUnit)).toContain("Environment=PORT=4310")
     expect(systemctlCalls(calls)).toEqual(["systemctl daemon-reload"])
     calls.length = 0
-    await managedServiceReconcile({ config: managedServiceConfigFixture, projects: [archive], runner: managedServiceRunnerFake(calls), filesystem, projectFilesystem, startup: true })
+    await managedServiceReconcile({
+      config: managedServiceConfigFixture,
+      projects: [archive],
+      runner: managedServiceRunnerFake(calls),
+      filesystem,
+      projectFilesystem,
+      startup: true,
+    })
     expect(calls).toEqual([])
   })
 
@@ -88,9 +104,24 @@ describe("managedServiceReconcile", () => {
     const calls: RunnerCall[] = []
     const old = `${unitDirectory}/proj-archive-web.service`
     const oldTimer = `${unitDirectory}/proj-archive-web.timer`
-    const filesystem = managedServiceFilesystemFake({ [old]: `${managedServiceUnitMarker}\n`, [oldTimer]: `${managedServiceUnitMarker}\n` })
-    const scheduled = managedServiceProjectFixture("leo", "archive", [{ id: "web", service: { autostart: true, command: "bun run start", schedule: { onCalendar: "daily", persistent: true } } }])
-    await managedServiceReconcile({ config: managedServiceConfigFixture, projects: [scheduled], runner: managedServiceRunnerFake(calls), filesystem, projectFilesystem, startup: true })
+    const filesystem = managedServiceFilesystemFake({
+      [old]: `${managedServiceUnitMarker}\n`,
+      [oldTimer]: `${managedServiceUnitMarker}\n`,
+    })
+    const scheduled = managedServiceProjectFixture("leo", "archive", [
+      {
+        id: "web",
+        service: { autostart: true, command: "bun run start", schedule: { onCalendar: "daily", persistent: true } },
+      },
+    ])
+    await managedServiceReconcile({
+      config: managedServiceConfigFixture,
+      projects: [scheduled],
+      runner: managedServiceRunnerFake(calls),
+      filesystem,
+      projectFilesystem,
+      startup: true,
+    })
     expect(filesystem.files.get(archiveUnit)).toContain("Type=oneshot")
     expect(filesystem.files.get(`${unitDirectory}/archive-web.timer`)).toContain(managedServiceUnitMarker)
     expect(filesystem.files.has(old)).toBe(true)
@@ -153,6 +184,21 @@ describe("managedServiceReconcile", () => {
     ])
   })
 
+  test("stop-setting-only changes reload without restarting a running service", async () => {
+    const filesystem = managedServiceFilesystemFake()
+    const options = { config: managedServiceConfigFixture, projects: [archive], filesystem, projectFilesystem }
+    await managedServiceReconcile({ ...options, runner: managedServiceRunnerFake([]) })
+    const original = filesystem.files.get(archiveUnit)!
+    filesystem.files.set(
+      archiveUnit,
+      original.replace("[Service]\n", "[Service]\nKillSignal=SIGINT\nTimeoutStopSec=120\n"),
+    )
+    const calls: RunnerCall[] = []
+    await managedServiceReconcile({ ...options, runner: managedServiceRunnerFake(calls) })
+    expect(systemctlCalls(calls)).toEqual(["systemctl daemon-reload"])
+    expect(filesystem.files.get(archiveUnit)).toBe(original)
+  })
+
   test("an unchanged unit is untouched by mutations but started at daemon startup", async () => {
     const filesystem = managedServiceFilesystemFake()
     const options = { config: managedServiceConfigFixture, projects: [archive], filesystem, projectFilesystem }
@@ -165,12 +211,20 @@ describe("managedServiceReconcile", () => {
 
     const startupCalls: RunnerCall[] = []
     await managedServiceReconcile({ ...options, runner: managedServiceRunnerFake(startupCalls), startup: true })
-    expect(systemctlCalls(startupCalls)).toEqual(["systemctl enable archive-web.service", "systemctl start archive-web.service"])
+    expect(systemctlCalls(startupCalls)).toEqual([
+      "systemctl enable archive-web.service",
+      "systemctl start archive-web.service",
+    ])
   })
 
   test("an unchanged autostart timer is enabled and started on daemon startup", async () => {
     const filesystem = managedServiceFilesystemFake()
-    const scheduled = managedServiceProjectFixture("leo", "archive", [{ id: "web", service: { autostart: true, command: "bun run start", schedule: { onCalendar: "daily", persistent: true } } }])
+    const scheduled = managedServiceProjectFixture("leo", "archive", [
+      {
+        id: "web",
+        service: { autostart: true, command: "bun run start", schedule: { onCalendar: "daily", persistent: true } },
+      },
+    ])
     const options = { config: managedServiceConfigFixture, projects: [scheduled], filesystem, projectFilesystem }
     await managedServiceReconcile({ ...options, runner: managedServiceRunnerFake([]) })
     const calls: RunnerCall[] = []
@@ -284,7 +338,9 @@ describe("managedServiceReconcile", () => {
       projectFilesystem,
     })
     expect(filesystem.writes).toEqual([])
-    expect(result.success && result.data.failures).toEqual(["archive-web.service: claimed by more than one registry service"])
+    expect(result.success && result.data.failures).toEqual([
+      "archive-web.service: claimed by more than one registry service",
+    ])
   })
 
   test("shell-chain dev scripts fall back to bun run dev with PORT/HOST env, like dev up", async () => {
