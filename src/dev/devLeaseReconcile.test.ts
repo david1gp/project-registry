@@ -225,10 +225,16 @@ describe("devLeaseReconcile", () => {
             "dev-tim-akademie--api.service           loaded failed failed stale service unit\n" +
             "dev-tim-akademie-wt12345678.service loaded active running orphan worktree\n" +
             "proj-tim-akademie-wt12345678.service loaded active running preview\n" +
+            "dev-tim-preview.service loaded active running managed preview\n" +
             "dev-hugepages.mount                     loaded active mounted hugepages\n" +
             "some-other.service                      loaded active running foreign\n",
           stderr: "",
         })
+      }
+      if (command === "systemctl" && args[0] === "show") {
+        return createResult({ exitCode: 0, stdout: args[1] === "dev-tim-preview.service"
+          ? "Transient=no\nDescription=managed preview\n"
+          : `Transient=yes\nDescription=project-registry dev tim/${args[1]}\n`, stderr: "" })
       }
       return createResult({ exitCode: 0, stdout: "", stderr: "" })
     }
@@ -246,6 +252,7 @@ describe("devLeaseReconcile", () => {
     expect(calls).toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-akademie-wt12345678.service"] })
     expect(calls).not.toContainEqual({ command: "systemctl", args: ["stop", "proj-tim-akademie-wt12345678.service"] })
     expect(calls).not.toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-akademie.service"] })
+    expect(calls).not.toContainEqual({ command: "systemctl", args: ["stop", "dev-tim-preview.service"] })
     expect(calls.some((call) => call.args[1] === "dev-hugepages.mount" || call.args[1] === "some-other.service")).toBe(
       false,
     )

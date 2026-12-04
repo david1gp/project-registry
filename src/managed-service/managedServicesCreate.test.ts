@@ -78,12 +78,12 @@ describe("managedServicesCreate", () => {
     })
     const result = await services.act(actor("leo"), "restart", { project: "archive", service: "web" })
     expect(result.success && result.data.timer).toEqual({
-      unit: "proj-archive-web.timer",
+      unit: "archive-web.timer",
       activeState: "active",
       nextElapse: "tomorrow",
     })
-    expect(calls.map((call) => call.args.join(" "))).toContain("start proj-archive-web.service")
-    expect(calls.map((call) => call.args.join(" "))).not.toContain("restart proj-archive-web.service")
+    expect(calls.map((call) => call.args.join(" "))).toContain("start archive-web.service")
+    expect(calls.map((call) => call.args.join(" "))).not.toContain("restart archive-web.service")
   })
   test("disabled services refuse every verb without touching systemd or disk", async () => {
     const { services, calls, filesystem } = servicesCreate({ ...managedServiceConfigFixture, enabled: false })
@@ -118,9 +118,9 @@ describe("managedServicesCreate", () => {
   test("an action renders the unit first, runs systemctl, and appends an audit record", async () => {
     const { services, calls, filesystem } = servicesCreate()
     const result = await services.act(actor("mit"), "start", { project: "archive", service: "api" })
-    expect(result.success && result.data).toMatchObject({ unit: "proj-archive-api.service", activeState: "active" })
-    expect(calls.map((call) => call.args.join(" "))).toContain("start proj-archive-api.service")
-    expect(filesystem.files.has("/etc/systemd/system/proj-archive-api.service")).toBe(true)
+    expect(result.success && result.data).toMatchObject({ unit: "archive-api.service", activeState: "active" })
+    expect(calls.map((call) => call.args.join(" "))).toContain("start archive-api.service")
+    expect(filesystem.files.has("/etc/systemd/system/archive-api.service")).toBe(true)
     const audit = filesystem.files.get(managedServiceConfigFixture.auditLogPath) ?? ""
     expect(JSON.parse(audit.trim())).toEqual({
       at: "2026-11-12T00:00:00.000Z",
@@ -129,7 +129,7 @@ describe("managedServicesCreate", () => {
       owner: "leo",
       project: "archive",
       service: "api",
-      unit: "proj-archive-api.service",
+      unit: "archive-api.service",
       success: true,
     })
   })
@@ -139,7 +139,7 @@ describe("managedServicesCreate", () => {
     const result = await services.logs(actor("david"), { project: "archive", service: "web" }, 50_000, true)
     expect(result.success).toBe(true)
     expect(streamed).toEqual([
-      ["--unit", "proj-archive-web.service", "--lines", "10000", "--no-pager", "--output", "short-iso", "--follow"],
+      ["--unit", "archive-web.service", "--lines", "10000", "--no-pager", "--output", "short-iso", "--follow"],
     ])
   })
 })

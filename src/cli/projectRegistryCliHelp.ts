@@ -102,7 +102,7 @@ Dev servers (dark-gated; the daemon needs PROJECT_REGISTRY_DEV_ENABLED=true):
   --service <id>                Registry service whose dev.command to run (dev up only)
 
 Managed services (dark-gated; the daemon needs PROJECT_REGISTRY_SERVICES_ENABLED=true):
-  Registry-owned system units proj-<project>-<service>.service run as the service user with the
+  Registry-owned system units <project>-<service>.service run as the service user with the
   service's registry port. Allowed for the configured operators on every managed project.
   The *.wonder1.de preview is a production build: 'bun run preview:start' with the service
   env file '.env.preview' (projects not yet migrated still run their dev script). Refresh it with 'bun run preview:deploy', which restarts the unit

@@ -79,6 +79,9 @@ export function managedServiceFilesystemFake(initial: Record<string, string> = {
     async read(path) {
       return files.get(path)
     },
+    async readPrefix(path, bytes) {
+      return files.get(path)?.slice(0, bytes)
+    },
     async writeAtomic(path, content) {
       fake.writes.push(path)
       files.set(path, content)

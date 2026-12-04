@@ -4041,7 +4041,7 @@ describe("managed service routes", () => {
     owner: "leo",
     project: "archive",
     service: "web",
-    unit: "proj-archive-web.service",
+    unit: "archive-web.service",
     port: 4310,
     domains: ["archive.example"],
     autostart: true,

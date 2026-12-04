@@ -1325,7 +1325,7 @@ describe("projectRegistryCliRun", () => {
       owner: "leo",
       project: "crawler",
       service: "worker",
-      unit: "proj-crawler-worker.service",
+      unit: "crawler-worker.service",
       autostart: true,
       activeState: "active",
       subState: "running",
@@ -1336,7 +1336,7 @@ describe("projectRegistryCliRun", () => {
     const options = { environment: { USER: "leo" }, requestFetch, stdout: (text: string) => output.push(text) }
     expect(await projectRegistryCliRun(["svc", "status", "crawler"], options)).toBe(0)
     expect(output.join("")).toContain(
-      "leo/crawler\tworker\tactive/running\tenabled\tworker\tproj-crawler-worker.service",
+      "leo/crawler\tworker\tactive/running\tenabled\tworker\tcrawler-worker.service",
     )
   })
 
@@ -1345,7 +1345,7 @@ describe("projectRegistryCliRun", () => {
       owner: "leo",
       project: "archive",
       service: "web",
-      unit: "proj-archive-web.service",
+      unit: "archive-web.service",
       port: 4310,
       autostart: true,
       activeState: "active",
@@ -1391,7 +1391,7 @@ describe("projectRegistryCliRun", () => {
       "GET /api/v1/services/archive/logs?lines=5&follow=1",
       "GET /api/v1/services/archive/logs?service=missing",
     ])
-    expect(output.join("")).toContain("leo/archive\tweb\tactive/running\tenabled\tport 4310\tproj-archive-web.service")
+    expect(output.join("")).toContain("leo/archive\tweb\tactive/running\tenabled\tport 4310\tarchive-web.service")
     expect(output.join("")).toContain("restart: leo/archive")
     expect(output.join("")).toContain("2026-11-12 started\n")
     expect(errors.join("")).toContain("error: No managed service.")

@@ -30,7 +30,7 @@ Project identity is the `(owner, name)` pair. Normalization validates the combin
 ## Preview vs dev servers
 
 The `*.wonder1.de` preview serves a production build through a registry-managed
-system unit (`proj-<project>-<service>.service`): `bun run preview:start` with the
+system unit (`<project>-<service>.service`): `bun run preview:start` with the
 service env file `.env.preview` (projects not yet migrated still run their dev
 script). Refresh it with `bun run preview:deploy`, which
 restarts the unit via `project-registry svc restart`:
@@ -66,7 +66,7 @@ a directory or `--all`.
 A managed service can run a rootless Podman container as the service user
 (`projects`) instead of a bun process. The row command is the `podman run …`
 invocation (`{port}` is the registry port); the unit adds `--rm --replace
---name proj-<project>-<service>`, readiness (`--sdnotify=conmon`), a delegated
+--name <project>-<service>`, readiness (`--sdnotify=conmon`), a delegated
 cgroup, journal logging, and an explicit `podman stop`/`rm`:
 
 ```bash

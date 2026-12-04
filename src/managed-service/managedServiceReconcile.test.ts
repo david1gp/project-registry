@@ -7,11 +7,13 @@ import {
   managedServiceRunnerFake,
   type RunnerCall,
 } from "../../test/fixtures/managedServiceFixtures.js"
+import { managedServiceEntriesList } from "./managedServiceEntriesList.js"
 import { managedServiceReconcile } from "./managedServiceReconcile.js"
+import { managedServiceSelect } from "./managedServiceSelect.js"
 import { managedServiceUnitMarker } from "./managedServiceUnitMarker.js"
 
 const unitDirectory = managedServiceConfigFixture.unitDirectory
-const archiveUnit = `${unitDirectory}/proj-archive-web.service`
+const archiveUnit = `${unitDirectory}/archive-web.service`
 const projectFilesystem = managedServiceProjectFilesystemFake({
   archive: { packageJson: { scripts: { dev: "vite --port 3000" } }, files: ["node_modules/.bin/vite"] },
   blog: { packageJson: { scripts: { dev: "clear && nice rsbuild dev" } } },
@@ -46,7 +48,7 @@ describe("managedServiceReconcile", () => {
       })
     const first = await run([scheduled("daily")])
     expect(first.success && first.data.failures).toEqual([])
-    expect(systemctlCalls(calls)).toEqual(["systemctl daemon-reload", "systemctl enable --now proj-archive-web.timer"])
+    expect(systemctlCalls(calls)).toEqual(["systemctl daemon-reload", "systemctl enable --now archive-web.timer"])
     expect(filesystem.files.get(archiveUnit)).toContain("Type=oneshot")
     calls.length = 0
     await run([scheduled("daily")])
@@ -54,24 +56,68 @@ describe("managedServiceReconcile", () => {
     await run([scheduled("hourly")])
     expect(systemctlCalls(calls)).toEqual([
       "systemctl daemon-reload",
-      "systemctl enable --now proj-archive-web.timer",
-      "systemctl restart proj-archive-web.timer",
+      "systemctl enable --now archive-web.timer",
+      "systemctl restart archive-web.timer",
     ])
     calls.length = 0
     await run([archive])
-    expect(filesystem.files.has(`${unitDirectory}/proj-archive-web.timer`)).toBe(false)
-    expect(systemctlCalls(calls)).toContain("systemctl disable --now proj-archive-web.timer")
+    expect(filesystem.files.has(`${unitDirectory}/archive-web.timer`)).toBe(false)
+    expect(systemctlCalls(calls)).toContain("systemctl disable --now archive-web.timer")
     calls.length = 0
     await run([scheduled("daily")])
     calls.length = 0
     await run([])
-    expect(systemctlCalls(calls)).toContain("systemctl disable --now proj-archive-web.timer")
-    expect(filesystem.files.has(`${unitDirectory}/proj-archive-web.timer`)).toBe(false)
+    expect(systemctlCalls(calls)).toContain("systemctl disable --now archive-web.timer")
+    expect(filesystem.files.has(`${unitDirectory}/archive-web.timer`)).toBe(false)
   })
+  test("stops and removes legacy units before starting their replacements", async () => {
+    const calls: RunnerCall[] = []
+    const filesystem = managedServiceFilesystemFake({
+      [`${unitDirectory}/proj-archive-web.service`]: `${managedServiceUnitMarker}\n`,
+      [`${unitDirectory}/proj-archive-web.timer`]: `${managedServiceUnitMarker}\n`,
+    })
+    const result = await managedServiceReconcile({ config: managedServiceConfigFixture, projects: [archive],
+      runner: managedServiceRunnerFake(calls), filesystem, projectFilesystem })
+    expect(result.success && result.data.removed).toEqual(["proj-archive-web.service", "proj-archive-web.timer"])
+    const commands = systemctlCalls(calls)
+    expect(commands.indexOf("systemctl disable --now proj-archive-web.service"))
+      .toBeLessThan(commands.indexOf("systemctl restart archive-web.service"))
+    expect(commands.indexOf("systemctl disable --now proj-archive-web.timer"))
+      .toBeLessThan(commands.indexOf("systemctl restart archive-web.service"))
+  })
+
+  test("retries migration after a failed stale stop before starting the replacement", async () => {
+    const calls: RunnerCall[] = []
+    const old = `${unitDirectory}/proj-archive-web.service`
+    const filesystem = managedServiceFilesystemFake({ [old]: `${managedServiceUnitMarker}\n` })
+    const options = { config: managedServiceConfigFixture, projects: [archive], filesystem, projectFilesystem }
+    const failed = await managedServiceReconcile({ ...options, runner: managedServiceRunnerFake(calls, (call) =>
+      call.args[0] === "disable" ? { exitCode: 1, stderr: "stop failed" } : { exitCode: 0 }) })
+    expect(failed.success && failed.data.failures).toHaveLength(1)
+    expect(filesystem.files.has(old)).toBe(true)
+    expect(systemctlCalls(calls)).not.toContain("systemctl restart archive-web.service")
+    calls.length = 0
+    await managedServiceReconcile({ ...options, runner: managedServiceRunnerFake(calls) })
+    expect(systemctlCalls(calls)).toContain("systemctl start archive-web.service")
+  })
+
+  test("rejects ambiguous project and service names without confusing unrelated projects", () => {
+    const listed = managedServiceEntriesList([
+      managedServiceProjectFixture("leo", "foo", [{ id: "bar-baz", service: { autostart: true } }]),
+      managedServiceProjectFixture("tim", "foo-bar", [{ id: "baz", service: { autostart: true } }]),
+      managedServiceProjectFixture("leo", "foo", [{ id: "other", service: { autostart: true } }]),
+    ])
+    expect(listed.conflicts).toEqual(["foo-bar-baz.service"])
+    expect(managedServiceSelect(listed, "foo", "bar-baz", false).success).toBe(false)
+    expect(managedServiceSelect(listed, "foo-bar", "baz", false).success).toBe(false)
+    expect(managedServiceSelect(listed, "foo", "other", false).success).toBe(true)
+    expect(managedServiceSelect(listed, "foo", undefined, true).success).toBe(false)
+  })
+
   test("disabled config never touches the filesystem or systemd", async () => {
     const calls: RunnerCall[] = []
     const filesystem = managedServiceFilesystemFake({
-      [`${unitDirectory}/proj-old-web.service`]: managedServiceUnitMarker,
+      [`${unitDirectory}/old-web.service`]: managedServiceUnitMarker,
     })
     const result = await managedServiceReconcile({
       config: { ...managedServiceConfigFixture, enabled: false },
@@ -98,15 +144,15 @@ describe("managedServiceReconcile", () => {
     })
     expect(result.success).toBe(true)
     if (!result.success) return
-    expect(result.data.written).toEqual(["proj-archive-web.service"])
+    expect(result.data.written).toEqual(["archive-web.service"])
     expect(result.data.failures).toEqual([])
     expect(filesystem.files.get(archiveUnit)).toContain(
       "ExecStart=/projects/archive/node_modules/.bin/vite --port 4310 --strictPort --host 127.0.0.1",
     )
     expect(systemctlCalls(calls)).toEqual([
       "systemctl daemon-reload",
-      "systemctl enable proj-archive-web.service",
-      "systemctl restart proj-archive-web.service",
+      "systemctl enable archive-web.service",
+      "systemctl restart archive-web.service",
     ])
   })
 
@@ -123,8 +169,8 @@ describe("managedServiceReconcile", () => {
     const startupCalls: RunnerCall[] = []
     await managedServiceReconcile({ ...options, runner: managedServiceRunnerFake(startupCalls), startup: true })
     expect(systemctlCalls(startupCalls)).toEqual([
-      "systemctl enable proj-archive-web.service",
-      "systemctl start proj-archive-web.service",
+      "systemctl enable archive-web.service",
+      "systemctl start archive-web.service",
     ])
   })
 
@@ -140,17 +186,17 @@ describe("managedServiceReconcile", () => {
       filesystem: managedServiceFilesystemFake(),
       projectFilesystem,
     })
-    expect(systemctlCalls(calls)).toEqual(["systemctl daemon-reload", "systemctl disable proj-archive-web.service"])
+    expect(systemctlCalls(calls)).toEqual(["systemctl daemon-reload", "systemctl disable archive-web.service"])
   })
 
   test("removes only marker-bearing units whose row disappeared", async () => {
     const calls: RunnerCall[] = []
-    const stale = `${unitDirectory}/proj-gone-web.service`
-    const handWritten = `${unitDirectory}/proj-handmade-web.service`
+    const stale = `${unitDirectory}/gone-web.service`
+    const handWritten = `${unitDirectory}/handmade-web.service`
     const filesystem = managedServiceFilesystemFake({
       [stale]: `${managedServiceUnitMarker}\n[Service]\n`,
       [handWritten]: "[Service]\nExecStart=/bin/true\n",
-      [`${unitDirectory}/caddy.service`]: `${managedServiceUnitMarker}\n`,
+      [`${unitDirectory}/caddy.service`]: "[Service]\n",
     })
     const result = await managedServiceReconcile({
       config: managedServiceConfigFixture,
@@ -159,34 +205,34 @@ describe("managedServiceReconcile", () => {
       filesystem,
       projectFilesystem,
     })
-    expect(result.success && result.data.removed).toEqual(["proj-gone-web.service"])
+    expect(result.success && result.data.removed).toEqual(["gone-web.service"])
     expect(filesystem.removals).toEqual([stale])
     expect(filesystem.files.has(handWritten)).toBe(true)
     expect(systemctlCalls(calls)).toEqual([
-      "systemctl disable --now proj-gone-web.service",
+      "systemctl disable --now gone-web.service",
       "systemctl daemon-reload",
-      "systemctl reset-failed proj-gone-web.service",
+      "systemctl reset-failed gone-web.service",
     ])
   })
 
   test("a failing reset-failed for a never-loaded unit is ignored", async () => {
     const calls: RunnerCall[] = []
-    const stale = `${unitDirectory}/proj-gone-web.service`
+    const stale = `${unitDirectory}/gone-web.service`
     const filesystem = managedServiceFilesystemFake({ [stale]: `${managedServiceUnitMarker}\n[Service]\n` })
     const result = await managedServiceReconcile({
       config: managedServiceConfigFixture,
       projects: [],
       runner: managedServiceRunnerFake(calls, (call) =>
         call.args[0] === "reset-failed"
-          ? { exitCode: 1, stderr: "Unit proj-gone-web.service not loaded." }
+          ? { exitCode: 1, stderr: "Unit gone-web.service not loaded." }
           : { exitCode: 0 },
       ),
       filesystem,
       projectFilesystem,
     })
-    expect(result.success && result.data.removed).toEqual(["proj-gone-web.service"])
+    expect(result.success && result.data.removed).toEqual(["gone-web.service"])
     expect(result.success && result.data.failures).toEqual([])
-    expect(systemctlCalls(calls)).toContain("systemctl reset-failed proj-gone-web.service")
+    expect(systemctlCalls(calls)).toContain("systemctl reset-failed gone-web.service")
   })
 
   test("never overwrites an unmanaged unit that has the managed name", async () => {
@@ -200,13 +246,13 @@ describe("managedServiceReconcile", () => {
     })
     expect(filesystem.writes).toEqual([])
     expect(result.success && result.data.failures).toEqual([
-      "proj-archive-web.service: an unmanaged unit with this name exists",
+      "archive-web.service: an unmanaged unit with this name exists",
     ])
   })
 
   test("a row that fails to resolve keeps its existing unit instead of deleting it", async () => {
     const existing = `${managedServiceUnitMarker}\nold\n`
-    const filesystem = managedServiceFilesystemFake({ [`${unitDirectory}/proj-missing-web.service`]: existing })
+    const filesystem = managedServiceFilesystemFake({ [`${unitDirectory}/missing-web.service`]: existing })
     const missing = managedServiceProjectFixture("leo", "missing", [
       { id: "web", port: 4320, service: { autostart: true } },
     ])
@@ -218,7 +264,7 @@ describe("managedServiceReconcile", () => {
       projectFilesystem,
     })
     expect(filesystem.removals).toEqual([])
-    expect(result.success && result.data.failures[0]).toStartWith("proj-missing-web.service:")
+    expect(result.success && result.data.failures[0]).toStartWith("missing-web.service:")
   })
 
   test("two owners claiming the same unit name both stay unrendered and are reported", async () => {
@@ -234,7 +280,7 @@ describe("managedServiceReconcile", () => {
       projectFilesystem,
     })
     expect(filesystem.writes).toEqual([])
-    expect(result.success && result.data.failures).toEqual(["proj-archive-web.service: claimed by more than one owner"])
+    expect(result.success && result.data.failures).toEqual(["archive-web.service: claimed by more than one registry service"])
   })
 
   test("shell-chain dev scripts fall back to bun run dev with PORT/HOST env, like dev up", async () => {
@@ -248,7 +294,7 @@ describe("managedServiceReconcile", () => {
       filesystem,
       projectFilesystem,
     })
-    const unit = filesystem.files.get(`${unitDirectory}/proj-blog-web.service`) ?? ""
+    const unit = filesystem.files.get(`${unitDirectory}/blog-web.service`) ?? ""
     expect(unit).toContain("ExecStart=/usr/bin/env bun run dev")
     expect(unit).toContain("Environment=PORT=4400")
   })
@@ -284,8 +330,8 @@ describe("managedServiceReconcile", () => {
     expect(unit).toContain("Environment=PORT=4310")
     expect(systemctlCalls(calls)).toEqual([
       "systemctl daemon-reload",
-      "systemctl enable proj-archive-web.service",
-      "systemctl restart proj-archive-web.service",
+      "systemctl enable archive-web.service",
+      "systemctl restart archive-web.service",
     ])
   })
 
@@ -307,7 +353,7 @@ describe("managedServiceReconcile", () => {
     })
     expect(filesystem.writes).toEqual([])
     expect(result.success && result.data.failures).toEqual([
-      "proj-archive-web.service: service env file must not be a symlink",
+      "archive-web.service: service env file must not be a symlink",
     ])
   })
 
@@ -326,14 +372,14 @@ describe("managedServiceReconcile", () => {
       projectFilesystem,
     })
     expect(result.success && result.data.failures).toEqual([])
-    const unit = filesystem.files.get(`${unitDirectory}/proj-archive-worker.service`) ?? ""
+    const unit = filesystem.files.get(`${unitDirectory}/archive-worker.service`) ?? ""
     expect(unit).toContain("ExecStart=/usr/bin/env bun run ./worker.ts")
     expect(unit).not.toContain("PORT=")
     expect(unit).not.toContain("__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS")
     expect(systemctlCalls(calls)).toEqual([
       "systemctl daemon-reload",
-      "systemctl enable proj-archive-worker.service",
-      "systemctl restart proj-archive-worker.service",
+      "systemctl enable archive-worker.service",
+      "systemctl restart archive-worker.service",
     ])
   })
 
@@ -353,8 +399,8 @@ describe("managedServiceReconcile", () => {
     })
     expect(filesystem.writes).toEqual([])
     expect(result.success && result.data.failures).toEqual([
-      "proj-archive-derived.service: background worker without a registry port needs an explicit service command",
-      "proj-archive-ported.service: dev command placeholders need a port",
+      "archive-derived.service: background worker without a registry port needs an explicit service command",
+      "archive-ported.service: dev command placeholders need a port",
     ])
   })
 
@@ -384,17 +430,17 @@ describe("managedServiceReconcile", () => {
     expect(result.success).toBe(true)
     if (!result.success) return
     expect(result.data.failures).toEqual([])
-    const unit = filesystem.files.get(`${unitDirectory}/proj-scraper-default.service`) ?? ""
+    const unit = filesystem.files.get(`${unitDirectory}/scraper-default.service`) ?? ""
     expect(unit).toContain("Environment=XDG_RUNTIME_DIR=/run/user/994")
     expect(unit).toContain(
-      "--runroot /run/user/994/containers run --rm --replace --name proj-scraper-default --cgroups=split",
+      "--runroot /run/user/994/containers run --rm --replace --name scraper-default --cgroups=split",
     )
     expect(unit).toContain("--publish 127.0.0.1:11111:8080 localhost/scraper@sha256:abc -web")
     expect(unit).not.toContain("NoNewPrivileges")
     expect(systemctlCalls(calls)).toEqual([
       "systemctl daemon-reload",
-      "systemctl enable proj-scraper-default.service",
-      "systemctl restart proj-scraper-default.service",
+      "systemctl enable scraper-default.service",
+      "systemctl restart scraper-default.service",
     ])
   })
 
@@ -417,6 +463,6 @@ describe("managedServiceReconcile", () => {
     expect(result.success).toBe(true)
     if (!result.success) return
     expect(result.data.written).toEqual([])
-    expect(result.data.failures).toEqual(["proj-scraper-default.service: service user projects is not in passwd"])
+    expect(result.data.failures).toEqual(["scraper-default.service: service user projects is not in passwd"])
   })
 })

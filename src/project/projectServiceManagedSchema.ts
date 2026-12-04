@@ -8,7 +8,7 @@ import { projectServiceManagedContainers } from "./projectServiceManagedContaine
 import { projectServiceScheduleSchema } from "./projectServiceScheduleSchema.js"
 
 /**
- * Registry-managed permanent service (`proj-<project>-<service>.service`).
+ * Registry-managed permanent service (`<project>-<service>.service`).
  * `command` uses the dev command grammar ({port}/{host} placeholders, argv
  * only); absent, the daemon derives it from package.json like `dev up`, on
  * the service's registered port. `envFile` is relative to the project dir.

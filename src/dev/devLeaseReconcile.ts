@@ -125,6 +125,19 @@ async function reconcileInternal(
       if (trackedUnits.has(unit) || devLeaseStartsInFlight.has(unit)) continue
       const matchR = devUnitNameMatch(unit)
       if (!matchR.success || !matchR.data) continue
+      // Names can overlap managed units. Only our transient units with the
+      // description set by devUnitStart are safe to sweep.
+      try {
+        const metadata = await options.runner(
+          "systemctl", ["show", unit, "--property=Transient", "--property=Description"], "",
+        )
+        if (!metadata.success || metadata.data.exitCode !== 0) continue
+        const properties = metadata.data.stdout.split("\n")
+        if (!properties.includes("Transient=yes") ||
+          !properties.some((line) => /^Description=project-registry dev [^/]+\//.test(line) && line.endsWith(`/${unit}`))) continue
+      } catch {
+        continue
+      }
       await devLeaseCleanup({ runner: options.runner, unit })
       swept += 1
     }

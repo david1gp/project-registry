@@ -30,12 +30,12 @@ describe("managedServiceUnitRender", () => {
   test("renders oneshot and timer without enabling or restarting the service", () => {
     const schedule = { onCalendar: "*-*-* 00/6:10:00", randomizedDelaySec: "15min", persistent: true }
     const service = managedServiceUnitRender({ ...spec, schedule })
-    const timer = managedServiceTimerRender("proj-archive-web.service", schedule, true)
+    const timer = managedServiceTimerRender("archive-web.service", schedule, true)
     expect(service.success && service.data).toContain("Type=oneshot\n")
     expect(service.success && service.data).not.toContain("Restart=")
     expect(service.success && service.data).not.toContain("[Install]")
     expect(timer.success && timer.data).toBe(
-      `${managedServiceUnitMarker}\n# project-registry-autostart: true\n[Unit]\nDescription=project-registry timer for proj-archive-web.service\n\n[Timer]\nOnCalendar=*-*-* 00/6:10:00\nRandomizedDelaySec=15min\nPersistent=true\nUnit=proj-archive-web.service\n\n[Install]\nWantedBy=timers.target\n`,
+      `${managedServiceUnitMarker}\n# project-registry-autostart: true\n[Unit]\nDescription=project-registry timer for archive-web.service\n\n[Timer]\nOnCalendar=*-*-* 00/6:10:00\nRandomizedDelaySec=15min\nPersistent=true\nUnit=archive-web.service\n\n[Install]\nWantedBy=timers.target\n`,
     )
   })
   test("renders a marker-first, unprivileged, hardened unit on the registry port", () => {
@@ -159,7 +159,7 @@ describe("managedServiceUnitRender", () => {
       args: ["run", "--publish", "127.0.0.1:11111:8080", "--volume", "/projects/scraper/data:/data:Z", image, "-web"],
       container: {
         engine: "podman",
-        name: "proj-scraper-default",
+        name: "scraper-default",
         userId: 994,
         runtimeDirectory: "/run/user/994",
         storageRoot: "/home/projects/.local/share/containers/storage",
@@ -184,9 +184,9 @@ describe("managedServiceUnitRender", () => {
           "Environment=XDG_RUNTIME_DIR=/run/user/994",
           "Environment=HOME=/home/projects",
           "Environment=PORT=11111",
-          `ExecStart=/usr/bin/env podman ${global} run --rm --replace --name proj-scraper-default --cgroups=split --sdnotify=conmon --detach --log-driver=passthrough --umask=0002 --publish 127.0.0.1:11111:8080 --volume /projects/scraper/data:/data:Z ${image} -web`,
-          `ExecStop=/usr/bin/env podman ${global} stop --ignore --time 30 proj-scraper-default`,
-          `ExecStopPost=-/usr/bin/env podman ${global} rm --force --ignore proj-scraper-default`,
+          `ExecStart=/usr/bin/env podman ${global} run --rm --replace --name scraper-default --cgroups=split --sdnotify=conmon --detach --log-driver=passthrough --umask=0002 --publish 127.0.0.1:11111:8080 --volume /projects/scraper/data:/data:Z ${image} -web`,
+          `ExecStop=/usr/bin/env podman ${global} stop --ignore --time 30 scraper-default`,
+          `ExecStopPost=-/usr/bin/env podman ${global} rm --force --ignore scraper-default`,
           "Delegate=yes",
           "KillMode=mixed",
           "TimeoutStopSec=60",

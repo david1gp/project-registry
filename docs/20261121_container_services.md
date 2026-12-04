@@ -26,7 +26,7 @@ for container rows only:
   `TimeoutStopSec=60`
 - `Environment=XDG_RUNTIME_DIR=/run/user/<uid>`
 - `ExecStart=podman --root <home>/.local/share/containers/storage --runroot
-  /run/user/<uid>/containers run --rm --replace --name proj-<project>-<service>
+  /run/user/<uid>/containers run --rm --replace --name <project>-<service>
   --cgroups=split --sdnotify=conmon --detach --log-driver=passthrough
   --umask=0002 <row args>`
 - `ExecStop=podman … stop --ignore --time 30 <name>`,

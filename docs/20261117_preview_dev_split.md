@@ -5,7 +5,7 @@ deployments that must never share a port, domain, or env file.
 
 ## Preview: production build on the managed service
 
-- The preview is a registry-managed system unit, `proj-<project>-<service>.service`,
+- The preview is a registry-managed system unit, `<project>-<service>.service`,
   rendered by `src/managed-service/managedServiceUnitRender.ts`.
 - It runs `bun run preview:start` (a production server on `$HOST:$PORT`) with the
   service env file `.env.preview`, which holds the preview (production-build) values.

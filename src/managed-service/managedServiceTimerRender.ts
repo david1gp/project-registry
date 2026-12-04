@@ -9,7 +9,7 @@ export function managedServiceTimerRender(
   autostart: boolean,
 ): Result<string> {
   const parsed = a.safeParse(projectServiceScheduleSchema, schedule)
-  if (!parsed.success || !/^proj-[a-z0-9][a-z0-9-]*\.service$/.test(unit))
+  if (!parsed.success || !/^[a-z0-9][a-z0-9-]*\.service$/.test(unit))
     return createResultError("managedServiceTimerRender", "invalid timer definition")
   return createResult(
     [

@@ -14,14 +14,16 @@ export function managedServiceSelect(
   many: boolean,
 ): Result<ManagedServiceEntry[]> {
   const op = "managedServiceSelect"
-  const conflict = listed.conflicts.find((unit) => unit.startsWith(`proj-${project}-`))
+  const conflict = listed.conflictEntries.find(
+    (entry) => entry.project === project && (serviceId === undefined || entry.serviceId === serviceId),
+  )
   const matches = listed.entries.filter(
     (entry) => entry.project === project && (serviceId === undefined || entry.serviceId === serviceId),
   )
+  if (conflict !== undefined) {
+    return createResultErrorCode(op, `${conflict.unit} is claimed by more than one registry service`, "projects.conflict")
+  }
   if (matches.length === 0) {
-    if (conflict !== undefined) {
-      return createResultErrorCode(op, `${conflict} is claimed by more than one owner`, "projects.conflict")
-    }
     const target = serviceId === undefined ? project : `${project} --service ${serviceId}`
     return createResultErrorCode(op, `No managed service for ${target}.`, "services.not-found")
   }
