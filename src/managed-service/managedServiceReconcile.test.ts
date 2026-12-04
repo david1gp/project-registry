@@ -153,7 +153,7 @@ describe("managedServiceReconcile", () => {
     ])
   })
 
-  test("an unchanged unit preserves its state after mutations and daemon startup", async () => {
+  test("an unchanged unit is untouched by mutations but started at daemon startup", async () => {
     const filesystem = managedServiceFilesystemFake()
     const options = { config: managedServiceConfigFixture, projects: [archive], filesystem, projectFilesystem }
     await managedServiceReconcile({ ...options, runner: managedServiceRunnerFake([]) })
@@ -165,7 +165,17 @@ describe("managedServiceReconcile", () => {
 
     const startupCalls: RunnerCall[] = []
     await managedServiceReconcile({ ...options, runner: managedServiceRunnerFake(startupCalls), startup: true })
-    expect(systemctlCalls(startupCalls)).toEqual([])
+    expect(systemctlCalls(startupCalls)).toEqual(["systemctl enable archive-web.service", "systemctl start archive-web.service"])
+  })
+
+  test("an unchanged autostart timer is enabled and started on daemon startup", async () => {
+    const filesystem = managedServiceFilesystemFake()
+    const scheduled = managedServiceProjectFixture("leo", "archive", [{ id: "web", service: { autostart: true, command: "bun run start", schedule: { onCalendar: "daily", persistent: true } } }])
+    const options = { config: managedServiceConfigFixture, projects: [scheduled], filesystem, projectFilesystem }
+    await managedServiceReconcile({ ...options, runner: managedServiceRunnerFake([]) })
+    const calls: RunnerCall[] = []
+    await managedServiceReconcile({ ...options, runner: managedServiceRunnerFake(calls), startup: true })
+    expect(systemctlCalls(calls)).toEqual(["systemctl enable --now archive-web.timer"])
   })
 
   test("a changed non-autostart definition is disabled but never stopped", async () => {
