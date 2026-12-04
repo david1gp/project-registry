@@ -77,8 +77,25 @@ describe("managedServiceReconcile", () => {
     const result = await managedServiceReconcile({ config: managedServiceConfigFixture, projects: [archive], runner: managedServiceRunnerFake(calls), filesystem, projectFilesystem, startup: true })
     expect(result.success && result.data.failures).toEqual(["archive-web.service: pending rename; legacy unit is still installed"])
     expect(filesystem.files.has(old)).toBe(true)
-    expect(filesystem.files.has(archiveUnit)).toBe(false)
+    expect(filesystem.files.get(archiveUnit)).toContain("Environment=PORT=4310")
+    expect(systemctlCalls(calls)).toEqual(["systemctl daemon-reload"])
+    calls.length = 0
+    await managedServiceReconcile({ config: managedServiceConfigFixture, projects: [archive], runner: managedServiceRunnerFake(calls), filesystem, projectFilesystem, startup: true })
     expect(calls).toEqual([])
+  })
+
+  test("prepares a scheduled service and timer without touching the old units", async () => {
+    const calls: RunnerCall[] = []
+    const old = `${unitDirectory}/proj-archive-web.service`
+    const oldTimer = `${unitDirectory}/proj-archive-web.timer`
+    const filesystem = managedServiceFilesystemFake({ [old]: `${managedServiceUnitMarker}\n`, [oldTimer]: `${managedServiceUnitMarker}\n` })
+    const scheduled = managedServiceProjectFixture("leo", "archive", [{ id: "web", service: { autostart: true, command: "bun run start", schedule: { onCalendar: "daily", persistent: true } } }])
+    await managedServiceReconcile({ config: managedServiceConfigFixture, projects: [scheduled], runner: managedServiceRunnerFake(calls), filesystem, projectFilesystem, startup: true })
+    expect(filesystem.files.get(archiveUnit)).toContain("Type=oneshot")
+    expect(filesystem.files.get(`${unitDirectory}/archive-web.timer`)).toContain(managedServiceUnitMarker)
+    expect(filesystem.files.has(old)).toBe(true)
+    expect(filesystem.files.has(oldTimer)).toBe(true)
+    expect(systemctlCalls(calls)).toEqual(["systemctl daemon-reload"])
   })
 
   test("rejects ambiguous project and service names without confusing unrelated projects", () => {
@@ -136,7 +153,7 @@ describe("managedServiceReconcile", () => {
     ])
   })
 
-  test("an unchanged unit is left alone after mutations but started at daemon startup", async () => {
+  test("an unchanged unit preserves its state after mutations and daemon startup", async () => {
     const filesystem = managedServiceFilesystemFake()
     const options = { config: managedServiceConfigFixture, projects: [archive], filesystem, projectFilesystem }
     await managedServiceReconcile({ ...options, runner: managedServiceRunnerFake([]) })
@@ -148,10 +165,7 @@ describe("managedServiceReconcile", () => {
 
     const startupCalls: RunnerCall[] = []
     await managedServiceReconcile({ ...options, runner: managedServiceRunnerFake(startupCalls), startup: true })
-    expect(systemctlCalls(startupCalls)).toEqual([
-      "systemctl enable archive-web.service",
-      "systemctl start archive-web.service",
-    ])
+    expect(systemctlCalls(startupCalls)).toEqual([])
   })
 
   test("a changed non-autostart definition is disabled but never stopped", async () => {

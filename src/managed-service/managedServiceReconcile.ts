@@ -32,7 +32,7 @@ export type ManagedServiceReconcileOptions = {
   runner: DevProcessRunner
   filesystem: ManagedServiceFilesystem
   projectFilesystem: DevProjectFilesystem
-  /** Daemon start: also enable+start unchanged autostart units. */
+  /** Retained for callers; unchanged units are not activated on daemon startup. */
   startup?: boolean
 }
 
@@ -44,8 +44,8 @@ function failureMessage(error: unknown): string {
  * Converge marker-owned service and timer units to the registry rows. Disabled
  * config is a strict no-op (no reads, writes, or systemctl calls). Changed
  * units are written atomically, one daemon-reload covers all writes and
- * removals, changed autostart units are enabled and restarted (unchanged
- * ones only started at daemon start), changed non-autostart units are
+ * removals, changed autostart units are enabled and restarted, unchanged
+ * units retain their runtime state, changed non-autostart units are
  * disabled (never stopped), and marker-bearing units whose row or definition vanished
  * are stopped, disabled, deleted, and reset-failed. Files without the marker are never
  * touched. A row that fails to resolve keeps its existing unit untouched.
@@ -109,7 +109,6 @@ export async function managedServiceReconcile(
     if (legacyMarked || legacyTimerMarked) {
       migrating.add(entry.unit)
       summary.failures.push(`${entry.unit}: pending rename; legacy unit is still installed`)
-      continue
     }
     const path = join(config.unitDirectory, entry.unit)
     const commandR = await managedServiceCommandResolve({
@@ -179,7 +178,7 @@ export async function managedServiceReconcile(
           summary.failures.push(`${entry.unit}: an unmanaged timer with this name exists`)
           continue
         }
-        if (current !== undefined && !current.includes("Type=oneshot\n")) {
+        if (!migrating.has(entry.unit) && current !== undefined && !current.includes("Type=oneshot\n")) {
           const stopR = await managedServiceSystemctl(runner, ["disable", "--now", entry.unit], true)
           if (!stopR.success) {
             summary.failures.push(`${entry.unit}: ${stopR.errorMessage}`)
@@ -194,8 +193,9 @@ export async function managedServiceReconcile(
         summary.written.push(entry.unit)
         changed.add(entry.unit)
       }
-      if (timerContent === undefined) keep.delete(timerUnit)
-      else if (timerCurrent !== timerContent) {
+      if (timerContent === undefined) {
+        if (!migrating.has(entry.unit)) keep.delete(timerUnit)
+      } else if (timerCurrent !== timerContent) {
         await filesystem.writeAtomic(timerPath, timerContent)
         summary.written.push(timerUnit)
         changed.add(timerUnit)
@@ -259,7 +259,7 @@ export async function managedServiceReconcile(
     if (entry.managed.schedule !== undefined) {
       if (!summary.written.includes(entry.unit) && !summary.unchanged.includes(entry.unit)) continue
       const timerChanged = changed.has(timerUnit)
-      if (!timerChanged && !(options.startup === true && summary.unchanged.includes(entry.unit))) continue
+      if (!timerChanged) continue
       if (!entry.managed.autostart) {
         if (timerChanged) {
           const disabledR = await managedServiceSystemctl(runner, ["disable", "--now", timerUnit], true)
@@ -280,9 +280,8 @@ export async function managedServiceReconcile(
       continue
     }
     const written = changed.has(entry.unit)
-    // Unchanged units are left alone except at daemon start, so a manual
-    // `svc stop`/`svc disable` survives unrelated registry mutations.
-    if (!written && !(options.startup === true && summary.unchanged.includes(entry.unit))) continue
+    // Preserve operator-managed runtime and enablement state for unchanged units.
+    if (!written) continue
     if (!entry.managed.autostart) {
       // Not wanted at boot: drop the enablement of a changed definition but
       // never stop a unit an operator started by hand (`svc start`).
@@ -296,9 +295,8 @@ export async function managedServiceReconcile(
       summary.failures.push(`${entry.unit}: ${enableR.errorMessage}`)
       continue
     }
-    // A changed definition restarts so the new ExecStart/env applies; at
-    // startup an unchanged one only starts (no-op when already running).
-    const startR = await managedServiceSystemctl(runner, [written ? "restart" : "start", entry.unit])
+    // A changed definition restarts so the new ExecStart/env applies.
+    const startR = await managedServiceSystemctl(runner, ["restart", entry.unit])
     if (!startR.success) summary.failures.push(`${entry.unit}: ${startR.errorMessage}`)
     else summary.started.push(entry.unit)
   }

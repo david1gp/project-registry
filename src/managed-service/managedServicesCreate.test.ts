@@ -117,7 +117,7 @@ describe("managedServicesCreate", () => {
     expect(streamed[0]).toContain("proj-archive-web.service")
     expect((await services.act(actor("leo"), "stop", target)).success).toBe(true)
     expect(calls.map((call) => call.args.join(" "))).toContain("stop proj-archive-web.service")
-    expect(filesystem.files.has("/etc/systemd/system/archive-web.service")).toBe(false)
+    expect(filesystem.files.has("/etc/systemd/system/archive-web.service")).toBe(true)
   })
 
   test("disabled services refuse every verb without touching systemd or disk", async () => {
