@@ -79,7 +79,37 @@ export async function unitRenameRun(runner: UnitRenameRunner, options: Options):
     for (const unit of units) if (!quiet.has(await output(["is-active", unit]))) return false
     return true
   }
-  const readiness = async (unit: string, timer: boolean) => {
+  const listenerOwned = async (unit: string, legacy: string, port: string) => {
+    const result = await runner.command("ss", ["-ltnpH", `sport = :${port}`])
+    if (result.code !== 0 || !result.stdout.trim()) return false
+    const lines = result.stdout.trim().split("\n")
+    if (lines.some((line) => !/pid=\d+/.test(line))) return false
+    const pids = [...result.stdout.matchAll(/pid=(\d+)/g)].map((match) => match[1]!)
+    if (!pids.length) return false
+    const cg = await output(["show", "-p", "ControlGroup", "--value", unit])
+    if (!cg.startsWith("/") || cg === "/" || cg.includes("..")) return false
+    const members = new Set<string>()
+    const visit = async (path: string): Promise<void> => {
+      const procs = await runner.read(join(path, "cgroup.procs"))
+      if (procs === undefined) throw new Error(`Cannot read ${path}/cgroup.procs`)
+      for (const pid of procs.trim().split(/\s+/)) if (pid) members.add(pid)
+      for (const child of await runner.list(path)) {
+        if (child === "." || child === ".." || child.includes("/")) continue
+        // Only recurse into child cgroups; ordinary control files have no cgroup.procs.
+        if (await runner.read(join(path, child, "cgroup.procs")) !== undefined) await visit(join(path, child))
+      }
+    }
+    try { await visit(join("/sys/fs/cgroup", cg)) } catch { return false }
+    // Rootless port forwarding helpers can live outside the unit cgroup. Only
+    // accept known helpers, and only while the legacy unit is demonstrably quiet.
+    for (const pid of pids) {
+      if (members.has(pid)) continue
+      const comm = (await runner.read(`/proc/${pid}/comm`))?.trim()
+      if (!comm || !["rootlessport", "pasta", "slirp4netns"].includes(comm) || !await inactive([legacy])) return false
+    }
+    return true
+  }
+  const readiness = async (unit: string, legacy: string, timer: boolean) => {
     const file = await runner.read(join(unitDir, unit))
     if (file === undefined || file.split("\n", 1)[0] !== marker) return false
     // The renderer always emits Environment=PORT=<number> for fixed-port services,
@@ -91,20 +121,37 @@ export async function unitRenameRun(runner: UnitRenameRunner, options: Options):
         const active = await output(["is-active", unit])
         const next = await output(["show", "-p", "NextElapseUSecRealtime", "--value", unit])
         if (active === "active" && next && next !== "0" && next !== "n/a") return true
-      } else if (port) {
-        const result = await runner.command("ss", ["-ltnH", `sport = :${port}`])
-        if (result.code === 0 && result.stdout.trim()) return true
-      } else if (await output(["is-active", unit]) === "active") return true
+      } else if (await output(["is-active", unit]) === "active" && (!port || await listenerOwned(unit, legacy, port))) {
+        await runner.sleep(5000)
+        return await output(["is-active", unit]) === "active" && (!port || await listenerOwned(unit, legacy, port))
+      }
       if (runner.now() >= deadline) break
       await runner.sleep(Math.min(1000, deadline - runner.now()))
     } while (true)
     return false
   }
   const enable = async (g: Group, record: RecordState) => {
+    // Disable first: the persisted in-progress journal allows rollback after a
+    // crash without ever leaving both identities enabled at boot.
+    for (const old of g.legacy) await checked(["disable", "--no-reload", old])
     for (const old of g.legacy) {
       const s = record.units[old]
       if (s && isEnabled(s)) await checked(["enable", "--no-reload", ...(s.enabled === "enabled-runtime" ? ["--runtime"] : []), old.slice(5)])
+      else await checked(["disable", "--no-reload", old.slice(5)])
     }
+  }
+  const statesMatch = async (g: Group, record: RecordState) => {
+    for (const old of g.legacy) {
+      const s = record.units[old]
+      if (!s || !quiet.has(await output(["is-active", old]))) return false
+      const enabled = await output(["is-enabled", old])
+      if (!enabledStates.has(enabled) || isEnabled({ enabled, active: "inactive" })) return false
+      const replacement = await output(["is-active", old.slice(5)])
+      if (activeOriginally(s) ? replacement !== "active" : !quiet.has(replacement)) return false
+      const newEnabled = await output(["is-enabled", old.slice(5)])
+      if (!enabledStates.has(newEnabled) || isEnabled({ enabled: newEnabled, active: "inactive" }) !== isEnabled(s)) return false
+    }
+    return true
   }
   const rollback = async (g: Group, record: RecordState, reason: string) => {
     for (const name of ordered(g.replacement)) await systemctl(["stop", name])
@@ -113,6 +160,10 @@ export async function unitRenameRun(runner: UnitRenameRunner, options: Options):
       await save(); return
     }
     for (const name of g.replacement) await checked(["disable", "--no-reload", name])
+    for (const name of g.legacy) {
+      const s = record.units[name]
+      if (s && isEnabled(s)) await checked(["enable", "--no-reload", ...(s.enabled === "enabled-runtime" ? ["--runtime"] : []), name])
+    }
     // Preserve a timer's most recent trigger time if the replacement dispatched.
     const timer = g.replacement.find((n) => n.endsWith(".timer"))
     if (timer) await runner.copyStamp(join(timerDir, `stamp-${timer}`), join(timerDir, `stamp-proj-${timer}`))
@@ -149,9 +200,15 @@ export async function unitRenameRun(runner: UnitRenameRunner, options: Options):
       if (record.status === "in-progress" || record.status === "failed-uncertain") {
         const activeTargets = g.legacy.filter((old) => activeOriginally(record.units[old]!) && (!g.legacy.some((u) => u.endsWith(".timer")) || old.endsWith(".timer")))
         let ready = await inactive(g.legacy)
-        for (const old of activeTargets) ready = ready && await readiness(old.slice(5), old.endsWith(".timer"))
-        if (ready && activeTargets.length > 0) {
-          await enable(g, record); record.status = "done"; delete record.error; await save(); continue
+        for (const old of activeTargets) ready = ready && await readiness(old.slice(5), old, old.endsWith(".timer"))
+        // Inactive snapshots can also be finished if both sides are quiet.
+        for (const old of g.legacy.filter((name) => !activeOriginally(record.units[name]!))) {
+          if (!quiet.has(await output(["is-active", old.slice(5)]))) ready = false
+        }
+        if (ready) {
+          await enable(g, record)
+          if (!await statesMatch(g, record)) throw new Error("resumed state verification failed")
+          record.status = "done"; delete record.error; await save(); continue
         }
         await rollback(g, record, "interrupted migration")
         failures++; continue
@@ -180,9 +237,10 @@ export async function unitRenameRun(runner: UnitRenameRunner, options: Options):
       for (const old of start) if (record.units[old] && activeOriginally(record.units[old])) {
         const target = old.slice(5)
         await checked(["start", target])
-        if (!await readiness(target, old.endsWith(".timer"))) throw new Error(`${target} readiness timed out`)
+        if (!await readiness(target, old, old.endsWith(".timer"))) throw new Error(`${target} readiness timed out`)
       }
       await enable(g, record)
+      if (!await statesMatch(g, record)) throw new Error("cutover state verification failed")
       record.status = "done"; delete record.error; await save()
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
@@ -197,12 +255,14 @@ export async function unitRenameRun(runner: UnitRenameRunner, options: Options):
     const record = state.groups[g.name]!
     if (record.status !== "done") continue
     try {
+      if (!await statesMatch(g, record)) {
+        record.error = "cleanup skipped: unit state drifted"; runner.log(`${g.name}: WARNING ${record.error}`); await save(); failures++; continue
+      }
       for (const name of ordered(g.legacy)) {
         // Recheck ownership immediately before destructive cleanup.
         const file = await runner.read(join(unitDir, name))
         if (file === undefined) continue
         if (file.split("\n", 1)[0] !== marker) throw new Error(`Legacy ownership changed: ${name}`)
-        await checked(["disable", "--no-reload", name])
         await runner.remove(join(unitDir, name))
         await runner.remove(join(unitDir, `${name}.d`))
       }

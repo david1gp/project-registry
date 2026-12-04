@@ -24,7 +24,7 @@ if (!Number.isFinite(options.timeout) || options.timeout <= 0) throw new Error("
 if (options.apply && process.getuid?.() !== 0) throw new Error("--apply must be run as root")
 const read = async (path: string) => {
   try { return await readFile(path, "utf8") } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
+    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return undefined
     throw error
   }
 }
