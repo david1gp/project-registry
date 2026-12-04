@@ -105,6 +105,21 @@ describe("managedServicesCreate", () => {
       expect(calls.map((call) => call.args.join(" "))).not.toContain(`${action} archive-web.service`)
     }
   })
+  test("pending rename blocks activation and keeps stop, status, and logs on the legacy name", async () => {
+    const { services, calls, filesystem, streamed } = servicesCreate()
+    filesystem.files.set("/etc/systemd/system/proj-archive-web.service", "# managed-by: project-registry\n")
+    const target = { project: "archive", service: "web" }
+    for (const action of ["start", "restart", "enable"] as const)
+      expect((await services.act(actor("leo"), action, target)).success).toBe(false)
+    const status = await services.status(actor("leo"), target)
+    expect(status.success && status.data[0]?.unit).toBe("proj-archive-web.service")
+    expect((await services.logs(actor("leo"), target, 10, false)).success).toBe(true)
+    expect(streamed[0]).toContain("proj-archive-web.service")
+    expect((await services.act(actor("leo"), "stop", target)).success).toBe(true)
+    expect(calls.map((call) => call.args.join(" "))).toContain("stop proj-archive-web.service")
+    expect(filesystem.files.has("/etc/systemd/system/archive-web.service")).toBe(false)
+  })
+
   test("disabled services refuse every verb without touching systemd or disk", async () => {
     const { services, calls, filesystem } = servicesCreate({ ...managedServiceConfigFixture, enabled: false })
     expect((await services.status(actor("leo"), { project: "archive" })).success).toBe(false)

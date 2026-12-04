@@ -109,6 +109,19 @@ export function managedServicesCreate(options: ManagedServicesCreateOptions): Ma
     return managedServiceSelect(managedServiceEntriesList(projectsR.data), target.project, target.service, many)
   }
 
+  async function legacyEntryResolve(entry: ManagedServiceEntry): PromiseResult<ManagedServiceEntry> {
+    try {
+      for (const unit of [entry.unit, entry.unit.replace(/\.service$/, ".timer")]) {
+        const content = await options.filesystem.readPrefix(join(config.unitDirectory, `proj-${unit}`), Buffer.byteLength(managedServiceUnitMarker) + 1)
+        if (content === managedServiceUnitMarker || content === `${managedServiceUnitMarker}\n`)
+          return createResult({ ...entry, unit: `proj-${entry.unit}` })
+      }
+      return createResult(entry)
+    } catch {
+      return createResultErrorCode("managedServicesLegacyResolve", "Could not check legacy unit state.", "services.unavailable")
+    }
+  }
+
   async function act(
     actor: Actor,
     action: ManagedServiceAction,
@@ -117,30 +130,23 @@ export function managedServicesCreate(options: ManagedServicesCreateOptions): Ma
     const op = "managedServicesAct"
     const selectedR = await select(op, actor, target, false)
     if (!selectedR.success) return selectedR
-    const entry = selectedR.data[0]!
+    const resolved = await legacyEntryResolve(selectedR.data[0]!)
+    if (!resolved.success) return resolved
+    const entry = resolved.data
+    const pendingRename = entry.unit !== selectedR.data[0]!.unit
+    if (pendingRename && (action === "start" || action === "restart" || action === "enable"))
+      return createResultErrorCode(op, `${entry.unit}: pending rename`, "services.unavailable")
     // The unit file must exist before systemd can act on it.
     const reconcileR = await reconcile()
     if (!reconcileR.success) return reconcileR
     const { written, unchanged, failures } = reconcileR.data
-    if (!written.includes(entry.unit) && !unchanged.includes(entry.unit)) {
+    if (!pendingRename && !written.includes(entry.unit) && !unchanged.includes(entry.unit)) {
       const failure = failures.find((line) => line.startsWith(`${entry.unit}:`)) ?? `${entry.unit}: unit not rendered`
       return createResultErrorCode(op, failure, "services.unavailable")
     }
-    if (action === "start" || action === "restart") {
-      const failure = failures.find((line) => line.startsWith(`${entry.unit}:`))
+    if (!pendingRename && (action === "start" || action === "restart" || action === "enable")) {
+      const failure = failures.find((line) => line.startsWith(`${entry.unit}:`) || line.startsWith("daemon-reload:"))
       if (failure !== undefined) return createResultErrorCode(op, failure, "services.unavailable")
-      try {
-        for (const unit of [entry.unit, entry.unit.replace(/\.service$/, ".timer")]) {
-          const content = await options.filesystem.readPrefix(join(config.unitDirectory, `proj-${unit}`), Buffer.byteLength(managedServiceUnitMarker) + 1)
-          if (content === managedServiceUnitMarker || content === `${managedServiceUnitMarker}\n`)
-            return createResultErrorCode(op, `Legacy unit proj-${unit} still exists.`, "services.unavailable")
-          const active = await managedServiceSystemctl(runner, ["is-active", `proj-${unit}`], true)
-          if (!active.success || active.data.stdout.trim() === "active" || active.data.stdout.trim() === "activating")
-            return createResultErrorCode(op, `Legacy unit proj-${unit} may still be active.`, "services.unavailable")
-        }
-      } catch {
-        return createResultErrorCode(op, "Could not check legacy unit state.", "services.unavailable")
-      }
     }
     const systemAction = entry.managed.schedule !== undefined && action === "restart" ? "start" : action
     const systemUnit =
@@ -174,13 +180,21 @@ export function managedServicesCreate(options: ManagedServicesCreateOptions): Ma
     async status(actor, target) {
       const selectedR = await select("managedServicesStatus", actor, target, true)
       if (!selectedR.success) return selectedR
-      return managedServiceStatusRead(runner, selectedR.data)
+      const entries: ManagedServiceEntry[] = []
+      for (const entry of selectedR.data) {
+        const resolved = await legacyEntryResolve(entry)
+        if (!resolved.success) return resolved
+        entries.push(resolved.data)
+      }
+      return managedServiceStatusRead(runner, entries)
     },
     act,
     async logs(actor, target, lines, follow) {
       const selectedR = await select("managedServicesLogs", actor, target, false)
       if (!selectedR.success) return selectedR
-      const spawned = options.logStreamer(managedServiceLogsArgs(selectedR.data[0]!.unit, lines, follow))
+      const resolved = await legacyEntryResolve(selectedR.data[0]!)
+      if (!resolved.success) return resolved
+      const spawned = options.logStreamer(managedServiceLogsArgs(resolved.data.unit, lines, follow))
       return createResult({ stream: spawned.stdout, cancel: spawned.cancel })
     },
     lastReconcile: () => last,

@@ -10,7 +10,6 @@ import { managedServiceCommandResolve } from "./managedServiceCommandResolve.js"
 import { managedServiceEntriesList } from "./managedServiceEntriesList.js"
 import { managedServicePasswdPath } from "./managedServicePasswdPath.js"
 import { managedServicePasswdUserIdParse } from "./managedServicePasswdUserIdParse.js"
-import { managedServiceRename } from "./managedServiceRename.js"
 import { managedServiceSystemctl } from "./managedServiceSystemctl.js"
 import { managedServiceTimerRender } from "./managedServiceTimerRender.js"
 import { managedServiceUnitMarker } from "./managedServiceUnitMarker.js"
@@ -107,9 +106,9 @@ export async function managedServiceReconcile(
       summary.failures.push(`${entry.unit}: ${failureMessage(error)}`)
       continue
     }
-    if (legacyMarked || legacyTimerMarked) migrating.add(entry.unit)
-    if (!legacyMarked && legacyTimerMarked) {
-      summary.failures.push(`${entry.unit}: legacy timer exists without its service; manual intervention required`)
+    if (legacyMarked || legacyTimerMarked) {
+      migrating.add(entry.unit)
+      summary.failures.push(`${entry.unit}: pending rename; legacy unit is still installed`)
       continue
     }
     const path = join(config.unitDirectory, entry.unit)
@@ -200,18 +199,6 @@ export async function managedServiceReconcile(
         await filesystem.writeAtomic(timerPath, timerContent)
         summary.written.push(timerUnit)
         changed.add(timerUnit)
-      }
-      if (legacyMarked) {
-        if (legacyTimerMarked !== (entry.managed.schedule !== undefined)) {
-          summary.failures.push(`${entry.unit}: legacy timer does not match the desired schedule; manual intervention required`)
-          continue
-        }
-        const migrated = await managedServiceRename({ unit: entry.unit, timer: legacyTimerMarked, directory: config.unitDirectory, runner, filesystem })
-        if (!migrated.success) summary.failures.push(`${entry.unit}: ${migrated.errorMessage}`)
-        else {
-          summary.removed.push(legacy)
-          if (legacyTimerMarked) summary.removed.push(legacyTimer)
-        }
       }
     } catch (error) {
       summary.failures.push(`${entry.unit}: ${failureMessage(error)}`)
