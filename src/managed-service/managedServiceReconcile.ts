@@ -10,6 +10,7 @@ import { managedServiceCommandResolve } from "./managedServiceCommandResolve.js"
 import { managedServiceEntriesList } from "./managedServiceEntriesList.js"
 import { managedServicePasswdPath } from "./managedServicePasswdPath.js"
 import { managedServicePasswdUserIdParse } from "./managedServicePasswdUserIdParse.js"
+import { managedServiceRename } from "./managedServiceRename.js"
 import { managedServiceSystemctl } from "./managedServiceSystemctl.js"
 import { managedServiceTimerRender } from "./managedServiceTimerRender.js"
 import { managedServiceUnitMarker } from "./managedServiceUnitMarker.js"
@@ -74,6 +75,7 @@ export async function managedServiceReconcile(
   // resolve or collides): removal never touches these.
   const keep = new Set<string>(listed.conflicts.flatMap((unit) => [unit, unit.replace(/\.service$/, ".timer")]))
   const changed = new Set<string>()
+  const migrating = new Set<string>()
   // Container units need the service user's uid (/run/user/<uid>); resolved
   // once, only when some row asks for a container.
   let userIdR: Result<number> | undefined
@@ -90,6 +92,26 @@ export async function managedServiceReconcile(
     const timerUnit = entry.unit.replace(/\.service$/, ".timer")
     // Retain the timer on resolution failures; only release it once the service is ready.
     keep.add(timerUnit)
+    const legacy = `proj-${entry.unit}`
+    const legacyTimer = `proj-${timerUnit}`
+    keep.add(legacy)
+    keep.add(legacyTimer)
+    let legacyMarked = false
+    let legacyTimerMarked = false
+    try {
+      const content = await filesystem.readPrefix(join(config.unitDirectory, legacy), Buffer.byteLength(managedServiceUnitMarker) + 1)
+      legacyMarked = content === managedServiceUnitMarker || content === `${managedServiceUnitMarker}\n`
+      const timerContent = await filesystem.readPrefix(join(config.unitDirectory, legacyTimer), Buffer.byteLength(managedServiceUnitMarker) + 1)
+      legacyTimerMarked = timerContent === managedServiceUnitMarker || timerContent === `${managedServiceUnitMarker}\n`
+    } catch (error) {
+      summary.failures.push(`${entry.unit}: ${failureMessage(error)}`)
+      continue
+    }
+    if (legacyMarked || legacyTimerMarked) migrating.add(entry.unit)
+    if (!legacyMarked && legacyTimerMarked) {
+      summary.failures.push(`${entry.unit}: legacy timer exists without its service; manual intervention required`)
+      continue
+    }
     const path = join(config.unitDirectory, entry.unit)
     const commandR = await managedServiceCommandResolve({
       entry,
@@ -179,6 +201,18 @@ export async function managedServiceReconcile(
         summary.written.push(timerUnit)
         changed.add(timerUnit)
       }
+      if (legacyMarked) {
+        if (legacyTimerMarked !== (entry.managed.schedule !== undefined)) {
+          summary.failures.push(`${entry.unit}: legacy timer does not match the desired schedule; manual intervention required`)
+          continue
+        }
+        const migrated = await managedServiceRename({ unit: entry.unit, timer: legacyTimerMarked, directory: config.unitDirectory, runner, filesystem })
+        if (!migrated.success) summary.failures.push(`${entry.unit}: ${migrated.errorMessage}`)
+        else {
+          summary.removed.push(legacy)
+          if (legacyTimerMarked) summary.removed.push(legacyTimer)
+        }
+      }
     } catch (error) {
       summary.failures.push(`${entry.unit}: ${failureMessage(error)}`)
     }
@@ -201,13 +235,11 @@ export async function managedServiceReconcile(
       summary.failures.push(`${name}: ${failureMessage(error)}`)
     }
   }
-  let staleStopFailed = false
   for (const unit of stale) {
     // Stop+disable before deletion so no enablement symlink dangles.
     const disableR = await managedServiceSystemctl(runner, ["disable", "--now", unit])
     if (!disableR.success) {
       summary.failures.push(`${unit}: ${disableR.errorMessage}`)
-      staleStopFailed = true
       continue
     }
     try {
@@ -234,18 +266,13 @@ export async function managedServiceReconcile(
     if (!resetR.success) summary.failures.push(`${unit}: ${resetR.errorMessage}`)
   }
 
-  // Do not start replacements if a stale unit could still hold their port.
-  if (staleStopFailed) return createResult(summary)
-  // A previous migration attempt may have removed some old units before a
-  // different stale stop failed. Retry all autostart replacements after the
-  // remaining legacy units have finally stopped.
-  const migrated = summary.removed.some((unit) => unit.startsWith("proj-"))
   for (const entry of listed.entries) {
+    if (migrating.has(entry.unit)) continue
     const timerUnit = entry.unit.replace(/\.service$/, ".timer")
     if (entry.managed.schedule !== undefined) {
       if (!summary.written.includes(entry.unit) && !summary.unchanged.includes(entry.unit)) continue
       const timerChanged = changed.has(timerUnit)
-      if (!timerChanged && !((options.startup === true || migrated) && summary.unchanged.includes(entry.unit))) continue
+      if (!timerChanged && !(options.startup === true && summary.unchanged.includes(entry.unit))) continue
       if (!entry.managed.autostart) {
         if (timerChanged) {
           const disabledR = await managedServiceSystemctl(runner, ["disable", "--now", timerUnit], true)
@@ -268,7 +295,7 @@ export async function managedServiceReconcile(
     const written = changed.has(entry.unit)
     // Unchanged units are left alone except at daemon start, so a manual
     // `svc stop`/`svc disable` survives unrelated registry mutations.
-    if (!written && !((options.startup === true || migrated) && summary.unchanged.includes(entry.unit))) continue
+    if (!written && !(options.startup === true && summary.unchanged.includes(entry.unit))) continue
     if (!entry.managed.autostart) {
       // Not wanted at boot: drop the enablement of a changed definition but
       // never stop a unit an operator started by hand (`svc start`).

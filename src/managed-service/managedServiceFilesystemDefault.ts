@@ -1,4 +1,4 @@
-import { appendFile, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises"
+import { appendFile, copyFile, open, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises"
 import { basename, dirname, join } from "node:path"
 import type { ManagedServiceFilesystem } from "./ManagedServiceFilesystem.js"
 
@@ -37,6 +37,17 @@ export function managedServiceFilesystemDefault(): ManagedServiceFilesystem {
       const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.tmp`)
       await writeFile(temporary, content, { mode: 0o644 })
       await rename(temporary, path)
+    },
+    async copyStamp(source, destination) {
+      let timestamps: Awaited<ReturnType<typeof stat>>
+      try {
+        timestamps = await stat(source)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return
+        throw error
+      }
+      await copyFile(source, destination)
+      await utimes(destination, timestamps.atime, timestamps.mtime)
     },
     async remove(path) {
       await rm(path, { force: true })

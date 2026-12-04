@@ -85,6 +85,26 @@ describe("managedServicesCreate", () => {
     expect(calls.map((call) => call.args.join(" "))).toContain("start archive-web.service")
     expect(calls.map((call) => call.args.join(" "))).not.toContain("restart archive-web.service")
   })
+  test("start and restart refuse a legacy unit when migration cannot stop it", async () => {
+    for (const action of ["start", "restart"] as const) {
+      const calls: RunnerCall[] = []
+      const filesystem = managedServiceFilesystemFake({ "/etc/systemd/system/proj-archive-web.service": "# managed-by: project-registry\n" })
+      const services = managedServicesCreate({
+        config: managedServiceConfigFixture,
+        projectsRead: async () => createResult(projects),
+        filesystem, projectFilesystem,
+        runner: managedServiceRunnerFake(calls, ({ args }) => {
+          if (args[0] === "is-enabled") return { exitCode: 0, stdout: "enabled" }
+          if (args[0] === "is-active") return { exitCode: 0, stdout: "active" }
+          if (args[0] === "stop") return { exitCode: 1 }
+          return { exitCode: 0 }
+        }),
+        logStreamer: () => ({ stdout: new Response("").body!, cancel: () => {} }),
+      })
+      expect((await services.act(actor("leo"), action, { project: "archive", service: "web" })).success).toBe(false)
+      expect(calls.map((call) => call.args.join(" "))).not.toContain(`${action} archive-web.service`)
+    }
+  })
   test("disabled services refuse every verb without touching systemd or disk", async () => {
     const { services, calls, filesystem } = servicesCreate({ ...managedServiceConfigFixture, enabled: false })
     expect((await services.status(actor("leo"), { project: "archive" })).success).toBe(false)
