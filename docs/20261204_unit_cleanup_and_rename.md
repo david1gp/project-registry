@@ -59,4 +59,4 @@ Tasks:
 ## Status
 
 - Phase 1: done and verified in services UI. Backups in `~david`/`~leo/legacy-units-backup-20261204/`; kept live (unreferenced now): system `coding-configurator(-applier)`, musa `services.service`, david tg-timer jobs. Leftover harmless `systemdManager` on 3 services (API can't unset).
-- Phase 2: task 6 merged to main (c07819a; reviews _1.._4 addressed). Task 7 live (consumers legacy-first: services 68ad84a, site-crawler b99fb84 + sudoers, dev-servers ec9949b). Task 8: deploying daemon.
+- Phase 2: task 6 merged to main (c07819a; reviews _1.._4 addressed). Task 7 live (consumers legacy-first: services 68ad84a, site-crawler b99fb84 + sudoers, dev-servers ec9949b). Task 8 done: all 77 units (72 groups) migrated, states match baseline, no `proj-*` files left, daemon restart stable. Note: shared/site-crawler `default` was set to autostart=false and stopped/disabled at 09:56 by another david session (not part of this work). Task 9 in progress.
