@@ -283,6 +283,23 @@ const updatedR = await credentialsR.data.tokenSet(owner, token)
 Only the privileged daemon should construct this factory and call `tokenSet`; normal users should use the authenticated
 CLI or API. Updating a token does not immediately reconcile DNS. The next DNS operation reads the updated owner file.
 
+## One-time managed systemd unit rename
+
+After deploying the daemon version that prepares marked replacement units, run the migration on the host as root. The default is read-only and shows snapshots and unpaired units:
+
+```sh
+sudo bun ops/unit-rename-migrate.ts --dry-run
+sudo bun ops/unit-rename-migrate.ts --only proj-myproject-web.service
+sudo bun ops/unit-rename-migrate.ts --apply --only proj-myproject-web.service
+sudo bun ops/unit-rename-migrate.ts --apply
+```
+
+A timer and its service are migrated together; `--only` accepts either old or new unit name. Unpaired marked units are skipped. The script records original enablement and activity in `/var/lib/project-registry/unit-rename-state.json` before making changes; retain this file across retries. `--state-file` and `--unit-dir` override those paths. The script uses a single reload before cutover and another after cleanup. Do not run multiple instances concurrently.
+
+Each group is stopped and verified inactive before its replacement starts. A fixed-port replacement is checked using `ss`: the port is read from the renderer's `Environment=PORT=<number>` directive, including for commands containing a substituted `{port}`. Other services are checked with systemd; active timers also need a next elapse. `--timeout <seconds>` changes the default 60-second readiness deadline. Inactive originals are not started; enablement is transferred separately. Timer stamps retain their mtime.
+
+On startup/readiness/enablement failure, the script stops and verifies both replacement units before restarting originally active legacy units. If replacement quiescence cannot be verified it records `failed-uncertain` and does **not** restart the legacy units; investigate before retrying. Original unit files remain until successful cutover. Rerunning `--apply` resumes interrupted groups without resnapshotting; add `--retry-failed` to retry failed groups. Review the final table and systemd state after each run. A failed stop or a partial cleanup may require operator investigation; never delete the state file to force a retry.
+
 ## Scripts
 
 - `bun run dev` watch tests
