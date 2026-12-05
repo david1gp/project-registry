@@ -205,6 +205,45 @@ function proxyHandler(caddy: ProjectCaddy): Record<string, unknown> {
   return proxy
 }
 
+// Shared transport defaults for every project web route. Brotli is omitted:
+// the installed Caddy builds only register http.encoders.gzip and
+// http.encoders.zstd, so prefer follows Caddy's own default order minus br.
+function webEncodeHandler(): Record<string, unknown> {
+  return {
+    handler: "encode",
+    encodings: { zstd: {}, gzip: {} },
+    prefer: ["zstd", "gzip"],
+    minimum_length: 512,
+  }
+}
+
+const webAssetsCachePath = "/assets/*"
+const webAssetsCacheControl = "public, max-age=31536000, immutable"
+
+// JSON equivalent of `header /assets/* ?Cache-Control ...`: set only when the
+// upstream response left Cache-Control absent. Require (without deferred)
+// applies at response write time, after reverse_proxy/file_server ran.
+function webAssetsCacheHandler(): Record<string, unknown> {
+  return {
+    handler: "headers",
+    response: {
+      require: { headers: { "Cache-Control": null } },
+      set: { "Cache-Control": [webAssetsCacheControl] },
+    },
+  }
+}
+
+function proxyRouteHandles(caddy: ProjectCaddy): Record<string, unknown>[] {
+  return [webEncodeHandler(), proxyHandler(caddy)]
+}
+
+function proxyAssetsRoute(caddy: ProjectCaddy): Record<string, unknown> {
+  return {
+    match: [{ path: [webAssetsCachePath] }],
+    handle: [webEncodeHandler(), webAssetsCacheHandler(), proxyHandler(caddy)],
+  }
+}
+
 function staticHandles(caddy: ProjectCaddy): Record<string, unknown>[] {
   const handles: Record<string, unknown>[] = [{ handler: "vars", root: caddy.path }]
   if (caddy.spa === true) {
@@ -222,23 +261,40 @@ function staticHandles(caddy: ProjectCaddy): Record<string, unknown>[] {
   return handles
 }
 
+function staticSpaFileMatcher(caddy: ProjectCaddy): Record<string, unknown> {
+  return {
+    file: {
+      root: caddy.path,
+      try_files: ["{http.request.uri.path}", "/index.html"],
+    },
+  }
+}
+
 function staticRoute(caddy: ProjectCaddy): Record<string, unknown> {
-  const handles = staticHandles(caddy)
+  const handles = [webEncodeHandler(), ...staticHandles(caddy)]
   if (caddy.spa === true) {
     return {
-      match: [
-        {
-          file: {
-            root: caddy.path,
-            try_files: ["{http.request.uri.path}", "/index.html"],
-          },
-        },
-      ],
+      match: [staticSpaFileMatcher(caddy)],
       handle: handles,
     }
   }
 
   return { handle: handles }
+}
+
+function staticAssetsRoute(caddy: ProjectCaddy): Record<string, unknown> {
+  const handle = [webEncodeHandler(), webAssetsCacheHandler(), ...staticHandles(caddy)]
+  if (caddy.spa === true) {
+    return {
+      match: [{ path: [webAssetsCachePath], ...staticSpaFileMatcher(caddy) }],
+      handle,
+    }
+  }
+
+  return {
+    match: [{ path: [webAssetsCachePath] }],
+    handle,
+  }
 }
 
 function projectRoute(route: CaddyProjectRoute, options: CaddyConfigOptions): Record<string, unknown> {
@@ -303,11 +359,12 @@ function projectRoute(route: CaddyProjectRoute, options: CaddyConfigOptions): Re
         handle: [
           {
             handler: "subroute",
-            routes: [{ handle: [oidcHandler(options.oidc.providerName), proxyHandler(caddy)] }],
+            routes: [{ handle: [oidcHandler(options.oidc.providerName), ...proxyRouteHandles(caddy)] }],
           },
         ],
       })
-      inner.push({ handle: [proxyHandler(caddy)] })
+      inner.push(proxyAssetsRoute(caddy))
+      inner.push({ handle: proxyRouteHandles(caddy) })
     } else {
       const staticProjectRoute = staticRoute(caddy)
       inner.push({
@@ -327,12 +384,15 @@ function projectRoute(route: CaddyProjectRoute, options: CaddyConfigOptions): Re
           },
         ],
       })
+      inner.push(staticAssetsRoute(caddy))
       inner.push(staticProjectRoute)
     }
   } else if (caddy.kind === "static") {
+    inner.push(staticAssetsRoute(caddy))
     inner.push(staticRoute(caddy))
   } else {
-    inner.push({ handle: [proxyHandler(caddy)] })
+    inner.push(proxyAssetsRoute(caddy))
+    inner.push({ handle: proxyRouteHandles(caddy) })
   }
 
   return {

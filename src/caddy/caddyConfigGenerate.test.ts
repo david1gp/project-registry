@@ -77,10 +77,17 @@ describe("caddyConfigGenerate", () => {
     expect(routes.map(hostOf)).toEqual([["api.example"], ["assets.example"]])
 
     const proxy = innerRoutesOf(routes[0]!).at(-1)!.handle as Array<Record<string, unknown>>
-    expect(proxy[0]!.handler).toBe("reverse_proxy")
-    expect(proxy[0]!.upstreams).toEqual([{ dial: "localhost:4100" }])
+    expect(proxy[0]!.handler).toBe("encode")
+    expect(proxy[1]!.handler).toBe("reverse_proxy")
+    expect(proxy[1]!.upstreams).toEqual([{ dial: "localhost:4100" }])
 
     expect(innerRoutesOf(routes[1]!).at(-1)!.handle).toEqual([
+      {
+        handler: "encode",
+        encodings: { zstd: {}, gzip: {} },
+        prefer: ["zstd", "gzip"],
+        minimum_length: 512,
+      },
       { handler: "vars", root: "/srv/assets" },
       { handler: "file_server" },
     ])
@@ -253,9 +260,15 @@ describe("caddyConfigGenerate", () => {
     expect((proxy[0]!.response as { set: { Routed: string[] } }).set.Routed).toEqual(["4096"])
 
     const terminal = innerRoutesOf(route).at(-1)!.handle as Array<Record<string, unknown>>
-    expect(terminal[0]!.handler).toBe("reverse_proxy")
-    expect(terminal[0]!.upstreams).toEqual([{ dial: "localhost:4096" }])
-    expect(terminal[0]!.flush_interval).toBe(-1)
+    expect(terminal[0]).toEqual({
+      handler: "encode",
+      encodings: { zstd: {}, gzip: {} },
+      prefer: ["zstd", "gzip"],
+      minimum_length: 512,
+    })
+    expect(terminal[1]!.handler).toBe("reverse_proxy")
+    expect(terminal[1]!.upstreams).toEqual([{ dial: "localhost:4096" }])
+    expect(terminal[1]!.flush_interval).toBe(-1)
   })
 
   test("matches legacy internal and path-scoped OIDC route fixtures", () => {
@@ -300,7 +313,8 @@ describe("caddyConfigGenerate", () => {
 
     const scopedInner = innerRoutesOf(routesOf(scoped.data)[0]!)
     expect(scopedInner[1]!.group).toBe("docs")
-    expect(scopedInner.at(-2)!.match).toEqual([{ path: ["/private/*"] }])
+    expect(scopedInner.at(-3)!.match).toEqual([{ path: ["/private/*"] }])
+    expect(scopedInner.at(-2)!.match).toEqual([{ path: ["/assets/*"] }])
     expect(scopedInner.at(-1)!.match).toBeUndefined()
   })
 
@@ -425,7 +439,16 @@ describe("caddyConfigGenerate", () => {
     ])
     const terminal = innerRoutesOf(route).at(-1)!
     expect(terminal.match).toBeUndefined()
-    expect(terminal.handle).toEqual([{ handler: "vars", root: "/home/leo/projects/demos" }, { handler: "file_server" }])
+    expect(terminal.handle).toEqual([
+      {
+        handler: "encode",
+        encodings: { zstd: {}, gzip: {} },
+        prefer: ["zstd", "gzip"],
+        minimum_length: 512,
+      },
+      { handler: "vars", root: "/home/leo/projects/demos" },
+      { handler: "file_server" },
+    ])
   })
 
   test("preserves upstream headers and flush interval together", () => {
@@ -436,8 +459,9 @@ describe("caddyConfigGenerate", () => {
 
     const inner = innerRoutesOf(routesOf(result.data)[0]!)
     const proxy = inner.at(-1)!.handle as Array<Record<string, unknown>>
-    expect(proxy[0]!.handler).toBe("reverse_proxy")
-    expect(proxy[0]!.headers).toEqual({
+    expect(proxy[0]!.handler).toBe("encode")
+    expect(proxy[1]!.handler).toBe("reverse_proxy")
+    expect(proxy[1]!.headers).toEqual({
       request: {
         set: {
           Host: ["127.0.0.1:9119"],
@@ -445,7 +469,7 @@ describe("caddyConfigGenerate", () => {
         },
       },
     })
-    expect(proxy[0]!.flush_interval).toBe(-1)
+    expect(proxy[1]!.flush_interval).toBe(-1)
   })
 
   test("omits flush_interval and upstream headers when the legacy defaults are absent", () => {
@@ -459,8 +483,9 @@ describe("caddyConfigGenerate", () => {
     if (!result.success) return
 
     const proxy = innerRoutesOf(routesOf(result.data)[0]!).at(-1)!.handle as Array<Record<string, unknown>>
-    expect(proxy[0]!.flush_interval).toBeUndefined()
-    expect(proxy[0]!.headers).toBeUndefined()
+    expect(proxy[0]!.handler).toBe("encode")
+    expect(proxy[1]!.flush_interval).toBeUndefined()
+    expect(proxy[1]!.headers).toBeUndefined()
   })
 
   test("matches legacy Routed behavior for empty and whitespace overrides", () => {
@@ -524,7 +549,7 @@ describe("caddyConfigGenerate", () => {
       if (!result.success) continue
 
       const terminal = innerRoutesOf(routesOf(result.data)[0]!).at(-1)!.handle as Array<Record<string, unknown>>
-      expect(terminal[1]!.browse).toEqual(browse)
+      expect(terminal[2]!.browse).toEqual(browse)
     }
   })
 
@@ -540,8 +565,15 @@ describe("caddyConfigGenerate", () => {
     if (!result.success) return
 
     const inner = innerRoutesOf(routesOf(result.data)[0]!)
-    expect(inner).toHaveLength(2)
+    expect(inner).toHaveLength(3)
+    expect(inner.at(-2)!.match).toEqual([{ path: ["/assets/*"] }])
     expect(inner.at(-1)!.handle).toEqual([
+      {
+        handler: "encode",
+        encodings: { zstd: {}, gzip: {} },
+        prefer: ["zstd", "gzip"],
+        minimum_length: 512,
+      },
       { handler: "vars", root: "/home/leo/projects/demos" },
       { handler: "file_server" },
     ])
@@ -558,6 +590,7 @@ describe("caddyConfigGenerate", () => {
       "handle",
       "docs",
       "docs",
+      "handle",
       "handle",
     ])
 
@@ -626,6 +659,12 @@ describe("caddyConfigGenerate", () => {
     expect(inner.filter((route) => route.group === "docs")).toHaveLength(0)
     expect(inner.at(-1)!.handle).toEqual([
       {
+        handler: "encode",
+        encodings: { zstd: {}, gzip: {} },
+        prefer: ["zstd", "gzip"],
+        minimum_length: 512,
+      },
+      {
         handler: "reverse_proxy",
         upstreams: [{ dial: "localhost:4000" }],
         // Keeps WebSockets (Convex clients) alive across config reloads.
@@ -646,7 +685,7 @@ describe("caddyConfigGenerate", () => {
     const defaultTerminal = innerRoutesOf(routesOf(defaultResult.data)[0]!).at(-1)!.handle as Array<
       Record<string, unknown>
     >
-    expect(defaultTerminal[1]!.browse).toEqual({})
+    expect(defaultTerminal[2]!.browse).toEqual({})
 
     const customResult = caddyConfigGenerate([caddyConfigGenerateFixtures.staticFeatures])
     expect(customResult.success).toBe(true)
@@ -655,7 +694,7 @@ describe("caddyConfigGenerate", () => {
     const customTerminal = innerRoutesOf(routesOf(customResult.data)[0]!).at(-1)!.handle as Array<
       Record<string, unknown>
     >
-    expect(customTerminal[2]!.browse).toEqual({ template_file: "/home/leo/templates/browse.html" })
+    expect(customTerminal[3]!.browse).toEqual({ template_file: "/home/leo/templates/browse.html" })
   })
 
   test("keeps dotfile denial and static allowlist before the static terminal route", () => {
@@ -679,7 +718,36 @@ describe("caddyConfigGenerate", () => {
         },
       ],
     })
-    expect(inner[5]!.match).toEqual([
+    expect(inner[5]).toEqual({
+      match: [
+        {
+          path: ["/assets/*"],
+          file: {
+            root: "/home/leo/projects/blue",
+            try_files: ["{http.request.uri.path}", "/index.html"],
+          },
+        },
+      ],
+      handle: [
+        {
+          handler: "encode",
+          encodings: { zstd: {}, gzip: {} },
+          prefer: ["zstd", "gzip"],
+          minimum_length: 512,
+        },
+        {
+          handler: "headers",
+          response: {
+            require: { headers: { "Cache-Control": null } },
+            set: { "Cache-Control": ["public, max-age=31536000, immutable"] },
+          },
+        },
+        { handler: "vars", root: "/home/leo/projects/blue" },
+        { handler: "rewrite", uri: "{http.matchers.file.relative}" },
+        { handler: "file_server", browse: { template_file: "/home/leo/templates/browse.html" } },
+      ],
+    })
+    expect(inner[6]!.match).toEqual([
       {
         file: {
           root: "/home/leo/projects/blue",
@@ -703,6 +771,7 @@ describe("caddyConfigGenerate", () => {
       },
     ])
     expect((inner.at(-1)!.handle as Array<Record<string, unknown>>).map((handler) => handler.handler)).toEqual([
+      "encode",
       "vars",
       "rewrite",
       "file_server",
@@ -817,6 +886,86 @@ describe("caddyConfigGenerate", () => {
     expect(result.errorMessage).not.toContain("secret options proxy")
   })
 
+  test("encodes proxy responses and caches /assets/* only when upstream omits Cache-Control", () => {
+    const result = caddyConfigGenerate([caddyConfigGenerateFixtures.proxy])
+
+    expect(result.success).toBe(true)
+    if (!result.success) return
+
+    const inner = innerRoutesOf(routesOf(result.data)[0]!)
+    expect(inner).toHaveLength(3)
+    expect(inner.at(-2)).toEqual({
+      match: [{ path: ["/assets/*"] }],
+      handle: [
+        {
+          handler: "encode",
+          encodings: { zstd: {}, gzip: {} },
+          prefer: ["zstd", "gzip"],
+          minimum_length: 512,
+        },
+        {
+          handler: "headers",
+          response: {
+            require: { headers: { "Cache-Control": null } },
+            set: { "Cache-Control": ["public, max-age=31536000, immutable"] },
+          },
+        },
+        {
+          handler: "reverse_proxy",
+          upstreams: [{ dial: "localhost:4096" }],
+          stream_close_delay: "10m",
+          flush_interval: -1,
+        },
+      ],
+    })
+
+    const fallback = inner.at(-1)!.handle as Array<Record<string, unknown>>
+    expect(fallback.map((handler) => handler.handler)).toEqual(["encode", "reverse_proxy"])
+    expect(JSON.stringify(fallback)).not.toContain("Cache-Control")
+  })
+
+  test("encodes static responses and scopes the /assets/* cache route to the SPA file matcher", () => {
+    const result = caddyConfigGenerate([caddyConfigGenerateFixtures.staticFeatures])
+
+    expect(result.success).toBe(true)
+    if (!result.success) return
+
+    const inner = innerRoutesOf(routesOf(result.data)[0]!)
+    const assets = inner.at(-2)!
+    const fileMatch = {
+      file: {
+        root: "/home/leo/projects/blue",
+        try_files: ["{http.request.uri.path}", "/index.html"],
+      },
+    }
+    expect(assets.match).toEqual([{ path: ["/assets/*"], ...fileMatch }])
+    expect((assets.handle as Array<Record<string, unknown>>).map((handler) => handler.handler)).toEqual([
+      "encode",
+      "headers",
+      "vars",
+      "rewrite",
+      "file_server",
+    ])
+    expect(JSON.stringify(inner.at(-1))).not.toContain("Cache-Control")
+  })
+
+  test("keeps the OIDC path gate ahead of the /assets/* cache route", () => {
+    const result = caddyConfigGenerate([caddyConfigGenerateFixtures.pathProxy], {
+      oidc: caddyConfigOidcFixtures.options,
+    })
+
+    expect(result.success).toBe(true)
+    if (!result.success) return
+
+    const inner = innerRoutesOf(routesOf(result.data)[0]!)
+    expect(inner).toHaveLength(4)
+    expect(inner[1]!.match).toEqual([{ path: ["/private/*", "/admin"] }])
+    expect(JSON.stringify(inner[1])).toContain('"handler":"oidc"')
+    expect(inner[2]!.match).toEqual([{ path: ["/assets/*"] }])
+    expect(JSON.stringify(inner[2])).not.toContain('"handler":"oidc"')
+    expect(inner.at(-1)!.match).toBeUndefined()
+  })
+
   test("preserves reserved upstream header names without prototype pollution", () => {
     const inherited = { inherited: "drop", polluted: "drop" }
     const headerUp = Object.create(inherited) as Record<string, string>
@@ -837,7 +986,7 @@ describe("caddyConfigGenerate", () => {
 
     const inner = innerRoutesOf(routesOf(result.data)[0]!)
     const proxy = inner.at(-1)!.handle as Array<Record<string, unknown>>
-    const set = (proxy[0]!.headers as { request: { set: Record<string, string[]> } }).request.set
+    const set = (proxy[1]!.headers as { request: { set: Record<string, string[]> } }).request.set
     expect(Object.keys(set)).toEqual(["Host", "constructor", "prototype", "__proto__"])
     expect(set).toEqual(
       Object.fromEntries([

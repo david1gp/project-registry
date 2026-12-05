@@ -16,6 +16,23 @@ const oidcHandler = {
   ],
 }
 
+const encodeHandler = {
+  handler: "encode",
+  encodings: { zstd: {}, gzip: {} },
+  prefer: ["zstd", "gzip"],
+  minimum_length: 512,
+}
+
+const assetsCacheHandler = {
+  handler: "headers",
+  response: {
+    require: { headers: { "Cache-Control": null } },
+    set: { "Cache-Control": ["public, max-age=31536000, immutable"] },
+  },
+}
+
+const assetsCacheMatch = [{ path: ["/assets/*"] }]
+
 const internalProxyRoute = {
   match: [{ host: ["hermes.example"] }],
   terminal: true,
@@ -28,7 +45,29 @@ const internalProxyRoute = {
         },
         { handle: [oidcHandler] },
         {
+          match: assetsCacheMatch,
           handle: [
+            encodeHandler,
+            assetsCacheHandler,
+            {
+              handler: "reverse_proxy",
+              upstreams: [{ dial: "localhost:9119" }],
+              stream_close_delay: "10m",
+              headers: {
+                request: {
+                  set: {
+                    Host: ["127.0.0.1:9119"],
+                    Origin: ["http://127.0.0.1:9119"],
+                  },
+                },
+              },
+              flush_interval: -1,
+            },
+          ],
+        },
+        {
+          handle: [
+            encodeHandler,
             {
               handler: "reverse_proxy",
               upstreams: [{ dial: "localhost:9119" }],
@@ -62,7 +101,17 @@ const internalStaticRoute = {
         },
         { handle: [oidcHandler] },
         {
+          match: assetsCacheMatch,
           handle: [
+            encodeHandler,
+            assetsCacheHandler,
+            { handler: "vars", root: "/home/leo/projects/demos" },
+            { handler: "file_server", browse: {} },
+          ],
+        },
+        {
+          handle: [
+            encodeHandler,
             { handler: "vars", root: "/home/leo/projects/demos" },
             { handler: "file_server", browse: {} },
           ],
@@ -91,6 +140,7 @@ const pathProxyRoute = {
                 {
                   handle: [
                     oidcHandler,
+                    encodeHandler,
                     { handler: "reverse_proxy", upstreams: [{ dial: "localhost:9119" }], stream_close_delay: "10m" },
                   ],
                 },
@@ -98,7 +148,20 @@ const pathProxyRoute = {
             },
           ],
         },
-        { handle: [{ handler: "reverse_proxy", upstreams: [{ dial: "localhost:9119" }], stream_close_delay: "10m" }] },
+        {
+          match: assetsCacheMatch,
+          handle: [
+            encodeHandler,
+            assetsCacheHandler,
+            { handler: "reverse_proxy", upstreams: [{ dial: "localhost:9119" }], stream_close_delay: "10m" },
+          ],
+        },
+        {
+          handle: [
+            encodeHandler,
+            { handler: "reverse_proxy", upstreams: [{ dial: "localhost:9119" }], stream_close_delay: "10m" },
+          ],
+        },
       ],
     },
   ],
@@ -123,6 +186,7 @@ const pathStaticRoute = {
                 {
                   handle: [
                     oidcHandler,
+                    encodeHandler,
                     { handler: "vars", root: "/home/leo/projects/demos" },
                     { handler: "file_server", browse: {} },
                   ],
@@ -132,7 +196,17 @@ const pathStaticRoute = {
           ],
         },
         {
+          match: assetsCacheMatch,
           handle: [
+            encodeHandler,
+            assetsCacheHandler,
+            { handler: "vars", root: "/home/leo/projects/demos" },
+            { handler: "file_server", browse: {} },
+          ],
+        },
+        {
+          handle: [
+            encodeHandler,
             { handler: "vars", root: "/home/leo/projects/demos" },
             { handler: "file_server", browse: {} },
           ],
