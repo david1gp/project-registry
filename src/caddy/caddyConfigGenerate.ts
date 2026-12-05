@@ -220,6 +220,27 @@ function webEncodeHandler(): Record<string, unknown> {
 const webAssetsCachePath = "/assets/*"
 const webAssetsCacheControl = "public, max-age=31536000, immutable"
 
+// ResponseMatcher (modules/caddyhttp/responsematchers.go) supports only
+// status_code (single digit = whole class, see StatusCodeMatches in
+// modules/caddyhttp/caddyhttp.go) and header allowlists with `*` wildcards
+// (see matchHeaders in modules/caddyhttp/matchers.go). There is no negation,
+// so an HTML fallback cannot be excluded directly; instead the immutable
+// header is set only for successful responses whose Content-Type looks like
+// a Vite build asset. A missing chunk served as index.html (text/html) or a
+// 404 therefore never matches.
+const webAssetsCacheContentTypes = [
+  "application/javascript*",
+  "text/javascript*",
+  "text/css*",
+  "font/*",
+  "application/font-*",
+  "image/*",
+  "audio/*",
+  "video/*",
+  "application/wasm",
+  "application/json*",
+]
+
 // JSON equivalent of `header /assets/* ?Cache-Control ...`: set only when the
 // upstream response left Cache-Control absent. Require (without deferred)
 // applies at response write time, after reverse_proxy/file_server ran.
@@ -227,7 +248,10 @@ function webAssetsCacheHandler(): Record<string, unknown> {
   return {
     handler: "headers",
     response: {
-      require: { headers: { "Cache-Control": null } },
+      require: {
+        status_code: [2],
+        headers: { "Cache-Control": null, "Content-Type": webAssetsCacheContentTypes },
+      },
       set: { "Cache-Control": [webAssetsCacheControl] },
     },
   }
@@ -244,9 +268,9 @@ function proxyAssetsRoute(caddy: ProjectCaddy): Record<string, unknown> {
   }
 }
 
-function staticHandles(caddy: ProjectCaddy): Record<string, unknown>[] {
+function staticHandles(caddy: ProjectCaddy, spaRewrite: boolean = true): Record<string, unknown>[] {
   const handles: Record<string, unknown>[] = [{ handler: "vars", root: caddy.path }]
-  if (caddy.spa === true) {
+  if (caddy.spa === true && spaRewrite) {
     handles.push({
       handler: "rewrite",
       uri: "{http.matchers.file.relative}",
@@ -282,15 +306,14 @@ function staticRoute(caddy: ProjectCaddy): Record<string, unknown> {
   return { handle: handles }
 }
 
+// The asset route never falls back to index.html: a missing file is a 404
+// from file_server, and the 2xx require above keeps the immutable header off
+// it. The SPA fallback stays only on the general static route.
 function staticAssetsRoute(caddy: ProjectCaddy): Record<string, unknown> {
-  const handle = [webEncodeHandler(), webAssetsCacheHandler(), ...staticHandles(caddy)]
-  if (caddy.spa === true) {
-    return {
-      match: [{ path: [webAssetsCachePath], ...staticSpaFileMatcher(caddy) }],
-      handle,
-    }
-  }
-
+  // No request-file matcher and no SPA rewrite here: without a file matcher
+  // `{http.matchers.file.relative}` would be empty, and a try_files fallback
+  // would serve index.html with an asset URL. file_server 404s instead.
+  const handle = [webEncodeHandler(), webAssetsCacheHandler(), ...staticHandles(caddy, false)]
   return {
     match: [{ path: [webAssetsCachePath] }],
     handle,

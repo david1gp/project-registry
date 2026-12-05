@@ -21,6 +21,25 @@ function innerRoutesOf(route: Record<string, unknown>): Array<Record<string, unk
   return handle[0]!.routes
 }
 
+// Must stay in sync with webAssetsCacheContentTypes in caddyConfigGenerate.ts.
+const assetsCacheContentTypes = [
+  "application/javascript*",
+  "text/javascript*",
+  "text/css*",
+  "font/*",
+  "application/font-*",
+  "image/*",
+  "audio/*",
+  "video/*",
+  "application/wasm",
+  "application/json*",
+]
+
+const assetsCacheRequire = {
+  status_code: [2],
+  headers: { "Cache-Control": null, "Content-Type": assetsCacheContentTypes },
+}
+
 describe("caddyConfigGenerate", () => {
   test("generates active routes in deterministic domain order on HTTPS", () => {
     const projects = [
@@ -719,15 +738,7 @@ describe("caddyConfigGenerate", () => {
       ],
     })
     expect(inner[5]).toEqual({
-      match: [
-        {
-          path: ["/assets/*"],
-          file: {
-            root: "/home/leo/projects/blue",
-            try_files: ["{http.request.uri.path}", "/index.html"],
-          },
-        },
-      ],
+      match: [{ path: ["/assets/*"] }],
       handle: [
         {
           handler: "encode",
@@ -738,12 +749,11 @@ describe("caddyConfigGenerate", () => {
         {
           handler: "headers",
           response: {
-            require: { headers: { "Cache-Control": null } },
+            require: assetsCacheRequire,
             set: { "Cache-Control": ["public, max-age=31536000, immutable"] },
           },
         },
         { handler: "vars", root: "/home/leo/projects/blue" },
-        { handler: "rewrite", uri: "{http.matchers.file.relative}" },
         { handler: "file_server", browse: { template_file: "/home/leo/templates/browse.html" } },
       ],
     })
@@ -886,7 +896,7 @@ describe("caddyConfigGenerate", () => {
     expect(result.errorMessage).not.toContain("secret options proxy")
   })
 
-  test("encodes proxy responses and caches /assets/* only when upstream omits Cache-Control", () => {
+  test("encodes proxy responses and caches /assets/* only for successful asset responses", () => {
     const result = caddyConfigGenerate([caddyConfigGenerateFixtures.proxy])
 
     expect(result.success).toBe(true)
@@ -906,7 +916,7 @@ describe("caddyConfigGenerate", () => {
         {
           handler: "headers",
           response: {
-            require: { headers: { "Cache-Control": null } },
+            require: assetsCacheRequire,
             set: { "Cache-Control": ["public, max-age=31536000, immutable"] },
           },
         },
@@ -924,7 +934,7 @@ describe("caddyConfigGenerate", () => {
     expect(JSON.stringify(fallback)).not.toContain("Cache-Control")
   })
 
-  test("encodes static responses and scopes the /assets/* cache route to the SPA file matcher", () => {
+  test("encodes static responses and keeps /assets/* out of the SPA fallback", () => {
     const result = caddyConfigGenerate([caddyConfigGenerateFixtures.staticFeatures])
 
     expect(result.success).toBe(true)
@@ -932,21 +942,50 @@ describe("caddyConfigGenerate", () => {
 
     const inner = innerRoutesOf(routesOf(result.data)[0]!)
     const assets = inner.at(-2)!
-    const fileMatch = {
-      file: {
-        root: "/home/leo/projects/blue",
-        try_files: ["{http.request.uri.path}", "/index.html"],
-      },
-    }
-    expect(assets.match).toEqual([{ path: ["/assets/*"], ...fileMatch }])
+    expect(assets.match).toEqual([{ path: ["/assets/*"] }])
     expect((assets.handle as Array<Record<string, unknown>>).map((handler) => handler.handler)).toEqual([
       "encode",
       "headers",
       "vars",
-      "rewrite",
       "file_server",
     ])
     expect(JSON.stringify(inner.at(-1))).not.toContain("Cache-Control")
+  })
+
+  test("missing /assets/* can neither match the immutable header nor the SPA fallback", () => {
+    for (const project of [caddyConfigGenerateFixtures.proxy, caddyConfigGenerateFixtures.staticFeatures]) {
+      const result = caddyConfigGenerate([project])
+
+      expect(result.success).toBe(true)
+      if (!result.success) continue
+
+      const inner = innerRoutesOf(routesOf(result.data)[0]!)
+      // Exactly one immutable route per site, matched on the path alone.
+      const assets = inner.filter((route) => JSON.stringify(route.handle).includes("max-age=31536000, immutable"))
+      expect(assets).toHaveLength(1)
+      expect(assets[0]!.match).toEqual([{ path: ["/assets/*"] }])
+
+      const require = (
+        ((assets[0]!.handle as Array<Record<string, unknown>>)[1] as Record<string, unknown>).response as Record<
+          string,
+          unknown
+        >
+      ).require as Record<string, unknown>
+      // 2xx only, so 404s never match; HTML fallbacks fail the allowlist.
+      expect(require.status_code).toEqual([2])
+      const headers = require.headers as Record<string, unknown>
+      expect(headers["Cache-Control"]).toBeNull()
+      const contentTypes = headers["Content-Type"] as string[]
+      expect(contentTypes).toEqual(assetsCacheContentTypes)
+      expect(contentTypes.some((value) => value.includes("html"))).toBe(false)
+
+      // Static SPA sites: no file matcher and no rewrite on the asset route,
+      // so a missing file 404s from file_server instead of serving index.html.
+      const handle = assets[0]!.handle as Array<Record<string, unknown>>
+      expect(JSON.stringify(assets[0]!.match)).not.toContain("try_files")
+      expect(handle.map((handler) => handler.handler)).not.toContain("rewrite")
+      expect(JSON.stringify(handle)).not.toContain("index.html")
+    }
   })
 
   test("keeps the OIDC path gate ahead of the /assets/* cache route", () => {

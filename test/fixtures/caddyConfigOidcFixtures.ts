@@ -26,7 +26,24 @@ const encodeHandler = {
 const assetsCacheHandler = {
   handler: "headers",
   response: {
-    require: { headers: { "Cache-Control": null } },
+    require: {
+      status_code: [2],
+      headers: {
+        "Cache-Control": null,
+        "Content-Type": [
+          "application/javascript*",
+          "text/javascript*",
+          "text/css*",
+          "font/*",
+          "application/font-*",
+          "image/*",
+          "audio/*",
+          "video/*",
+          "application/wasm",
+          "application/json*",
+        ],
+      },
+    },
     set: { "Cache-Control": ["public, max-age=31536000, immutable"] },
   },
 }
