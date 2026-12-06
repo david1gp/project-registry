@@ -59,27 +59,35 @@ function caddyAdminLoadResponseNormalize(value: unknown): CaddyAdminLoadResponse
   }
 }
 
-async function caddyAdminLoadErrorBody(response: unknown): Promise<string> {
+async function caddyAdminLoadErrorBody(response: unknown, signal: AbortSignal): Promise<string> {
   try {
     if (!(response instanceof Response) || Object.getPrototypeOf(response) !== Response.prototype || !response.body) {
       return ""
     }
     const reader = response.body.getReader()
-    const decoder = new TextDecoder()
-    let body = ""
-    let remaining = maxErrorBodyBytes
-    while (remaining > 0) {
-      const chunk = await reader.read()
-      if (chunk.done) return (body + decoder.decode()).trim()
-      const bytes = chunk.value.subarray(0, remaining)
-      body += decoder.decode(bytes, { stream: true })
-      remaining -= bytes.byteLength
-      if (remaining === 0) {
-        void reader.cancel().catch(() => undefined)
-        return `${(body + decoder.decode()).trim()}…`
+    const cancel = () => { void reader.cancel().catch(() => undefined) }
+    signal.addEventListener("abort", cancel, { once: true })
+    if (signal.aborted) cancel()
+    try {
+      const decoder = new TextDecoder()
+      let body = ""
+      let remaining = maxErrorBodyBytes
+      while (remaining > 0) {
+        const chunk = await reader.read()
+        if (chunk.done) return (body + decoder.decode()).trim()
+        const bytes = chunk.value.subarray(0, remaining)
+        body += decoder.decode(bytes, { stream: true })
+        remaining -= bytes.byteLength
+        if (remaining === 0) {
+          cancel()
+          return `${(body + decoder.decode()).trim()}…`
+        }
       }
+      return body.trim()
+    } finally {
+      signal.removeEventListener("abort", cancel)
+      reader.releaseLock()
     }
-    return body.trim()
   } catch {
     return ""
   }
@@ -255,7 +263,7 @@ export async function caddyAdminLoad(
     const response = caddyAdminLoadResponseNormalize(outcome)
     if (response === undefined) return createResultError(op, "caddy admin load request failed")
     if (!response.ok) {
-      const body = await Promise.race([caddyAdminLoadErrorBody(outcome), cancellationPromise])
+      const body = await Promise.race([caddyAdminLoadErrorBody(outcome, controller.signal), cancellationPromise])
       if (body === cancellationToken) {
         return createResultError(op, timedOut ? "caddy admin load timed out" : "caddy admin load cancelled")
       }

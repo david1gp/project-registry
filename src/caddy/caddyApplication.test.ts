@@ -412,6 +412,21 @@ describe("caddyAdminLoad", () => {
     expect(result).toEqual({ success: false, op: "caddyAdminLoad", errorMessage: "caddy admin load failed (status 500)" })
   })
 
+  test("cancels a stalled error response body on timeout", async () => {
+    const fakeTimer = timeoutTimerFake()
+    let cancelled = false
+    let reading!: () => void
+    const bodyReading = new Promise<void>((resolve) => { reading = resolve })
+    const response = new Response(new ReadableStream({ pull: reading, cancel: () => { cancelled = true } }, { highWaterMark: 0 }), { status: 500 })
+    const resultPromise = caddyAdminLoad({}, { timer: fakeTimer.timer, fetch: async () => response })
+    await bodyReading
+    fakeTimer.fireTimeout()
+    const result = await resultPromise
+    expect(result).toEqual({ success: false, op: "caddyAdminLoad", errorMessage: "caddy admin load timed out" })
+    expect(cancelled).toBe(true)
+    expect(response.body?.locked).toBe(false)
+  })
+
   test("rejects malformed responses without exposing arbitrary fields", async () => {
     const malformedResponses: unknown[] = [
       null,
