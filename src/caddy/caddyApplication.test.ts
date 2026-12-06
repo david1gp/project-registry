@@ -389,16 +389,27 @@ describe("caddyAdminLoad", () => {
     expect(request?.init.body).toBe('{"a":2,"z":1}')
   })
 
-  test("sanitizes load failures", async () => {
+  test("includes Caddy's error body in load failures", async () => {
     const result = await caddyAdminLoad(
       {},
-      { fetch: async () => new Response("secret", { status: 500, statusText: "secret" }) },
+      { fetch: async () => new Response("bad route", { status: 400 }) },
     )
 
+    expect(result).toEqual({ success: false, op: "caddyAdminLoad", errorMessage: "caddy admin load failed (status 400): bad route" })
+  })
+
+  test("limits long Caddy error bodies", async () => {
+    const result = await caddyAdminLoad({}, { fetch: async () => new Response("x".repeat(5000), { status: 400 }) })
     expect(result.success).toBe(false)
     if (result.success) return
-    expect(result.errorMessage).toBe("caddy admin load failed (status 500)")
-    expect(result.errorMessage).not.toContain("secret")
+    expect(result.errorMessage).toBe(`caddy admin load failed (status 400): ${"x".repeat(4096)}…`)
+  })
+
+  test("preserves the status when the error body cannot be read", async () => {
+    const response = new Response("unavailable", { status: 500 })
+    await response.text()
+    const result = await caddyAdminLoad({}, { fetch: async () => response })
+    expect(result).toEqual({ success: false, op: "caddyAdminLoad", errorMessage: "caddy admin load failed (status 500)" })
   })
 
   test("rejects malformed responses without exposing arbitrary fields", async () => {
