@@ -5,6 +5,8 @@ import { YAML } from "bun"
 import * as a from "valibot"
 import { createResult, createResultError, type Result } from "#result"
 import { type ProjectCanonical, projectCanonicalSchema } from "../project/projectCanonicalSchema.js"
+import type { WikiCreateRootsByOwner } from "./WikiCreateRootsByOwner.js"
+import { wikiProjectCreateAllowed } from "./wikiProjectCreateAllowed.js"
 import { wikiProjectFrontmatterBuild } from "./wikiProjectFrontmatter.js"
 import { wikiProjectNameNormalize } from "./wikiProjectNameNormalize.js"
 import { type WikiProjectEntry, wikiProjectResolve } from "./wikiProjectResolve.js"
@@ -24,6 +26,9 @@ export type WikiReconcileInput = {
   owners?: readonly string[]
   projects?: readonly unknown[]
   snapshot?: WikiReconcileSnapshot | readonly unknown[]
+  // Owners listed here only get NEW notes for projects whose sourcePath is under
+  // one of the roots. Notes that already exist keep being refreshed.
+  createRootsByOwner?: WikiCreateRootsByOwner
   logger?: WikiReconcileLogger
 }
 
@@ -389,6 +394,9 @@ export async function wikiReconcile(input: WikiReconcileInput): Promise<Result<W
     let notePath: string
     let spelling: string
     if (resolution.kind === "none") {
+      // Out of creation scope is a standing, intended state (like other owners):
+      // skip silently instead of counting or warning every cycle.
+      if (!wikiProjectCreateAllowed(project, input.createRootsByOwner)) continue
       const alternativeName = project.labels.alternativeName?.trim()
       spelling = alternativeName && alternativeName !== "" ? alternativeName : project.name
       if (!wikiReconcileSegmentSafe(spelling)) {

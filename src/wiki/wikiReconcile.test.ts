@@ -713,4 +713,45 @@ describe("wikiReconcile", () => {
       await rm(root, { recursive: true, force: true })
     }
   })
+  test("creates new shared notes only for sourcePaths under the create roots but keeps refreshing existing ones", async () => {
+    const root = await tempRoot()
+    try {
+      const capture = loggerCapture()
+      const existing = join(root, "Projekte", "Interne", "infra", "infra.md")
+      await mkdir(join(root, "Projekte", "Interne", "infra"), { recursive: true })
+      await writeFile(existing, "# infra\n\nHand-written.\n", "utf8")
+      const result = await wikiReconcile({
+        root,
+        owners: ["leo", "shared"],
+        createRootsByOwner: { shared: ["/projects"] },
+        projects: [
+          canonical("shared", "customer", { section: "Kunden", sourcePath: "/projects/customer" }),
+          canonical("shared", "nested", { sourcePath: "/projects/group/nested" }),
+          canonical("shared", "adaptive-lib", { sourcePath: "/adaptive/adaptive-lib" }),
+          canonical("shared", "sibling", { sourcePath: "/projects-old/sibling" }),
+          canonical("shared", "placeholder", { section: "opensource" }),
+          canonical("shared", "infra", { section: "Infrastruktur" }),
+          canonical("leo", "leo-pathless", { section: "Interne" }),
+        ],
+        logger: capture.logger,
+      })
+      expect(result).toMatchObject({ success: true, data: { created: 3, updated: 1, skipped: 0 } })
+      for (const [parent, name] of [
+        ["Externe", "customer"],
+        ["Interne", "nested"],
+        ["Interne", "leo-pathless"],
+      ] as const) {
+        await expect(readFile(join(root, "Projekte", parent, name, `${name}.md`), "utf8")).resolves.toContain(name)
+      }
+      for (const name of ["adaptive-lib", "sibling", "placeholder"]) {
+        await expect(lstat(join(root, "Projekte", "Interne", name))).rejects.toThrow()
+      }
+      const refreshed = await readFile(existing, "utf8")
+      expect(refreshed).toContain("owner: shared")
+      expect(refreshed.endsWith("# infra\n\nHand-written.\n")).toBe(true)
+      expect(capture.messages.filter((message) => message.startsWith("warn:"))).toEqual([])
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
 })

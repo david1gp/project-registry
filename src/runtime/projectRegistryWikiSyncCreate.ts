@@ -102,6 +102,9 @@ export function projectRegistryWikiSyncCreate(options: {
         root: wikiRoot,
         owner: "leo",
         owners: ["leo", "shared"],
+        // Shared roots also hold /adaptive and /servers projects that belong to
+        // other wikis; only /projects projects get a new page in Leo's wiki.
+        createRootsByOwner: { shared: ["/projects"] },
         snapshot: { projects: snapshot.data },
         logger: warnings.logger,
       })
