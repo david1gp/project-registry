@@ -1,10 +1,10 @@
 import { realpath } from "node:fs/promises"
 import { isAbsolute, resolve } from "node:path"
 import { createResult, createResultErrorCode, type PromiseResult } from "#result"
-import type { DevRoot } from "./DevRoot.js"
 import type { DevProjectFilesystem } from "./DevProjectFilesystem.js"
+import type { DevRoot } from "./DevRoot.js"
 import { devCheckoutFilesystemResolve } from "./devCheckoutFilesystemResolve.js"
-import { devRootDirectoryResolve, type DevRootDirectory } from "./devRootDirectoryResolve.js"
+import { type DevRootDirectory, devRootDirectoryResolve } from "./devRootDirectoryResolve.js"
 
 export async function devCheckoutRootResolve(options: {
   roots: readonly DevRoot[]

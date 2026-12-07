@@ -133,9 +133,8 @@ export async function docsOwnerConfigResolve(options: Options): Promise<Result<s
         if (gitdir) {
           const gitPath = resolve(current, gitdir)
           const parts = gitPath.split(sep)
-          const candidate = parts.at(-3) === ".git" && parts.at(-2) === "worktrees"
-            ? dirname(dirname(dirname(gitPath)))
-            : gitPath
+          const candidate =
+            parts.at(-3) === ".git" && parts.at(-2) === "worktrees" ? dirname(dirname(dirname(gitPath))) : gitPath
           const owner = match([candidate])
           if (owner !== undefined) return createResult(owner)
         }

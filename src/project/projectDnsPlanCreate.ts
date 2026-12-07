@@ -1,8 +1,8 @@
 import { createResult, createResultError, type Result } from "#result"
+import type { Project } from "./Project.js"
 import { projectCaddyEntries } from "./projectCaddyEntries.js"
 import { projectDomainIsCloudflarePages } from "./projectDomainIsCloudflarePages.js"
 import { projectDomainNormalize } from "./projectDomainNormalize.js"
-import type { Project } from "./Project.js"
 import type { ProjectService } from "./projectServiceSchema.js"
 
 export type ProjectDnsPlan = {

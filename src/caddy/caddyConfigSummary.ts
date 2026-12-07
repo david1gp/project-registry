@@ -1,6 +1,6 @@
-import { projectLocalCaddyEntries } from "../project/projectLocalCaddyEntries.js"
 import type { ProjectCaddy } from "../project/projectCaddySchema.js"
 import type { ProjectCanonical } from "../project/projectCanonicalSchema.js"
+import { projectLocalCaddyEntries } from "../project/projectLocalCaddyEntries.js"
 import { projectMigrate } from "../project/projectMigrate.js"
 import type { CaddyConfigSummaryEntry } from "./CaddyConfigSummaryEntry.js"
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { routeCheckProbe, type RouteCheckProbeDeps } from "./routeCheckProbe.js"
+import { type RouteCheckProbeDeps, routeCheckProbe } from "./routeCheckProbe.js"
 
 const healthy: RouteCheckProbeDeps = {
   dnsLookup: async () => ["100.122.200.114"],

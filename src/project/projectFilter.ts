@@ -23,7 +23,6 @@ export function projectFilter<T extends ProjectWithLabels>(
   items: readonly T[],
   criteria: ProjectFilterCriteria,
 ): Result<T[]> {
-  const op = "projectFilter"
   const normalizedSection = criteria.section?.trim().toLowerCase()
   const metadataEntries = Object.entries(criteria.metadata ?? {})
 

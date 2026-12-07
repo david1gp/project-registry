@@ -2,13 +2,13 @@ import { lstat, realpath } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { createResult, createResultError, createResultErrorCode, type PromiseResult } from "#result"
 import type { DevLeaseTracking } from "./DevLeaseTracking.js"
-import type { DevRoot } from "./DevRoot.js"
-import type { DevProjectFilesystem } from "./DevProjectFilesystem.js"
-import { devLeaseDirectoriesResolve } from "./devLeaseDirectoriesResolve.js"
 import type { DevProcessRunner } from "./DevProcessRunner.js"
-import { devLeaseCleanup } from "./devLeaseCleanup.js"
-import { devLeaseExclusive } from "./devLeaseExclusive.js"
+import type { DevProjectFilesystem } from "./DevProjectFilesystem.js"
+import type { DevRoot } from "./DevRoot.js"
 import { devCheckoutRootResolve } from "./devCheckoutRootResolve.js"
+import { devLeaseCleanup } from "./devLeaseCleanup.js"
+import { devLeaseDirectoriesResolve } from "./devLeaseDirectoriesResolve.js"
+import { devLeaseExclusive } from "./devLeaseExclusive.js"
 
 export type DevLeaseDownResult = {
   project: string

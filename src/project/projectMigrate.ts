@@ -1,8 +1,8 @@
 import * as a from "valibot"
 import { createResult, createResultErrorCode, type Result } from "#result"
+import { type ProjectCanonical, projectCanonicalSchema } from "./projectCanonicalSchema.js"
 import { projectClassificationNormalize } from "./projectClassificationNormalize.js"
 import type { ProjectClassificationType } from "./projectClassificationType.js"
-import { type ProjectCanonical, projectCanonicalSchema } from "./projectCanonicalSchema.js"
 import type { ProjectLegacyPersisted } from "./projectLegacyPersistedSchema.js"
 import { projectLegacyPersistedSchema } from "./projectLegacyPersistedSchema.js"
 
@@ -53,7 +53,8 @@ function projectCanonicalFromPersisted(input: unknown): Result<ProjectCanonical>
   const canonicalRecord = { ...record }
   delete canonicalRecord.type
   const canonical = a.safeParse(projectCanonicalSchema, canonicalRecord)
-  if (!canonical.success) return createResultErrorCode("projectMigrate", a.summarize(canonical.issues), "request.invalid")
+  if (!canonical.success)
+    return createResultErrorCode("projectMigrate", a.summarize(canonical.issues), "request.invalid")
   return createResult(
     projectCanonicalOwnershipNormalize({
       ...canonical.output,

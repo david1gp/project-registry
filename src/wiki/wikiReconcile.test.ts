@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { chmod, mkdtemp, readFile, rm, symlink, writeFile, mkdir, lstat } from "node:fs/promises"
+import { chmod, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { wikiReconcile } from "./wikiReconcile.js"
@@ -664,12 +664,12 @@ describe("wikiReconcile", () => {
       const secondBody = "Notes body.\n"
       await writeFile(
         first,
-        "---\nprojectRegistry:\n  schemaVersion: 2\n  owner: leo\n  name: sales\nowner: leo\n---\n" + firstBody,
+        `---\nprojectRegistry:\n  schemaVersion: 2\n  owner: leo\n  name: sales\nowner: leo\n---\n${firstBody}`,
         "utf8",
       )
       await writeFile(
         second,
-        "---\nprojectRegistry:\n  schemaVersion: 2\n  owner: leo\n  name: sales\nsection: Kunden\n---\n" + secondBody,
+        `---\nprojectRegistry:\n  schemaVersion: 2\n  owner: leo\n  name: sales\nsection: Kunden\n---\n${secondBody}`,
         "utf8",
       )
 

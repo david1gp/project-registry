@@ -1335,9 +1335,7 @@ describe("projectRegistryCliRun", () => {
     const output: string[] = []
     const options = { environment: { USER: "leo" }, requestFetch, stdout: (text: string) => output.push(text) }
     expect(await projectRegistryCliRun(["svc", "status", "crawler"], options)).toBe(0)
-    expect(output.join("")).toContain(
-      "leo/crawler\tworker\tactive/running\tenabled\tworker\tcrawler-worker.service",
-    )
+    expect(output.join("")).toContain("leo/crawler\tworker\tactive/running\tenabled\tworker\tcrawler-worker.service")
   })
 
   test("svc verbs call the services API; logs stream plain text and errors keep the JSON envelope", async () => {

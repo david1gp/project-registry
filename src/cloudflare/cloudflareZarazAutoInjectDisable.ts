@@ -29,7 +29,7 @@ function variablesAreComplete(variables: unknown): boolean {
   if (entries.length === 0) return true
   return entries.every((variable) => {
     if (!recordIsObject(variable)) return false
-    return variable["value"] !== undefined && variable["value"] !== null
+    return variable.value !== undefined && variable.value !== null
   })
 }
 
@@ -66,8 +66,8 @@ function configurationsMatch(current: unknown, exported: unknown, secretVariable
     secretVariable &&
     extraExportedKeys.length === 1 &&
     extraExportedKeys[0] === "value" &&
-    exported["value"] !== undefined &&
-    exported["value"] !== null
+    exported.value !== undefined &&
+    exported.value !== null
   if (extraExportedKeys.length > 0 && !isSecretValueEnrichment) return false
   if (currentKeys.some((key) => !exportedKeys.includes(key))) return false
   return currentKeys.every((key) => {
@@ -87,7 +87,7 @@ function configurationsMatch(current: unknown, exported: unknown, secretVariable
         return configurationsMatch(
           variable,
           exportedVariables[name],
-          recordIsObject(variable) && variable["type"] === "secret",
+          recordIsObject(variable) && variable.type === "secret",
         )
       })
     }
@@ -96,7 +96,7 @@ function configurationsMatch(current: unknown, exported: unknown, secretVariable
 }
 
 function configurationBodyCreate(source: Record<string, unknown>): Record<string, unknown> {
-  const settings = source["settings"]
+  const settings = source.settings
   const settingsRecord = recordIsObject(settings) ? settings : {}
   return { ...source, settings: { ...settingsRecord, autoInjectScript: false } }
 }
@@ -140,7 +140,7 @@ export async function cloudflareZarazAutoInjectDisable(
   }
 
   let source: Record<string, unknown> = config
-  if (variablesArePresent(config["variables"])) {
+  if (variablesArePresent(config.variables)) {
     const exportR = await options.request(`${zonePath}/settings/zaraz/export`, { method: "GET" })
     if (!exportR.success) return exportR
     if (exportR.data.status < 200 || exportR.data.status >= 300 || !envelopeIsSuccessful(exportR.data.body)) {
@@ -154,7 +154,7 @@ export async function cloudflareZarazAutoInjectDisable(
     if (!configurationsMatch(config, source)) {
       return createResultError(op, "Cloudflare Zaraz export does not match the current configuration")
     }
-    if (!variablesAreComplete(source["variables"])) {
+    if (!variablesAreComplete(source.variables)) {
       return createResultError(op, "Cloudflare Zaraz configuration has incomplete secret variables")
     }
   }

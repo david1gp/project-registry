@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { docsOwnerConfigResolve } from "./docsOwnerConfigResolve.js"
@@ -181,10 +181,15 @@ describe("docs owner config", () => {
     try {
       await mkdir(join(root, "docs"))
       await writeFile(join(root, ".git"), "gitdir: /projects/filmschauspielschule/.git/worktrees/nonexistent\n")
-      expect(await docsOwnerConfigResolve({
-        environment, cwd: "/tmp", filePath: join(root, "docs", "x.md"), read,
-        gitCommonDir: () => undefined,
-      })).toMatchObject({ success: true, data: "leo" })
+      expect(
+        await docsOwnerConfigResolve({
+          environment,
+          cwd: "/tmp",
+          filePath: join(root, "docs", "x.md"),
+          read,
+          gitCommonDir: () => undefined,
+        }),
+      ).toMatchObject({ success: true, data: "leo" })
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -192,7 +197,10 @@ describe("docs owner config", () => {
 
   test("uses a non-worktree gitdir as a fallback and keeps cwd precedence", async () => {
     const options = {
-      environment, cwd: "/tmp", filePath: "/outside/docs/x.md", read,
+      environment,
+      cwd: "/tmp",
+      filePath: "/outside/docs/x.md",
+      read,
       gitCommonDir: () => undefined,
       gitFileRead: async (path: string) => {
         if (path === "/outside/.git") return "gitdir: /projects/custom-metadata\n"
@@ -201,7 +209,8 @@ describe("docs owner config", () => {
     }
     expect(await docsOwnerConfigResolve(options)).toMatchObject({ success: true, data: "leo" })
     expect(await docsOwnerConfigResolve({ ...options, cwd: "/projects/special" })).toMatchObject({
-      success: true, data: "special",
+      success: true,
+      data: "special",
     })
   })
 

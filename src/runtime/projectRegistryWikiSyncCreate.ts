@@ -1,9 +1,9 @@
 import { createResult, createResultError, type PromiseResult, type Result } from "#result"
 import type { Project } from "../project/Project.js"
 import {
-  wikiReconcile as wikiReconcileDefault,
   type WikiReconcileInput,
   type WikiReconcileSummary,
+  wikiReconcile as wikiReconcileDefault,
 } from "../wiki/wikiReconcile.js"
 
 type WikiSyncReconcile = (input: WikiReconcileInput) => Promise<Result<WikiReconcileSummary>>

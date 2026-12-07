@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { lstatSync } from "node:fs"
-import { mkdtemp, rm, writeFile, chmod, mkdir } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { projectRegistryCliPerms } from "./projectRegistryCliPerms.js"

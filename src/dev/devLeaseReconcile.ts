@@ -2,10 +2,10 @@ import { createResult, createResultError, type PromiseResult } from "#result"
 import type { DevLeaseTracking } from "./DevLeaseTracking.js"
 import type { DevProcessRunner } from "./DevProcessRunner.js"
 import { devLeaseCleanup } from "./devLeaseCleanup.js"
-import { devLeaseDefaultHealthTimeoutMs } from "./devLeaseUpUseCase.js"
 import { devLeaseExclusive } from "./devLeaseExclusive.js"
-import { devLeaseStartsInFlight } from "./devLeaseStartsInFlight.js"
 import { devLeaseStartingGraceMs } from "./devLeaseStartingGraceMs.js"
+import { devLeaseStartsInFlight } from "./devLeaseStartsInFlight.js"
+import { devLeaseDefaultHealthTimeoutMs } from "./devLeaseUpUseCase.js"
 import { devUnitAlive } from "./devUnitAlive.js"
 import { devUnitList } from "./devUnitList.js"
 import { devUnitNameMatch } from "./devUnitNameMatch.js"
@@ -129,12 +129,19 @@ async function reconcileInternal(
       // description set by devUnitStart are safe to sweep.
       try {
         const metadata = await options.runner(
-          "systemctl", ["show", unit, "--property=Transient", "--property=Description"], "",
+          "systemctl",
+          ["show", unit, "--property=Transient", "--property=Description"],
+          "",
         )
         if (!metadata.success || metadata.data.exitCode !== 0) continue
         const properties = metadata.data.stdout.split("\n")
-        if (!properties.includes("Transient=yes") ||
-          !properties.some((line) => /^Description=project-registry dev [^/]+\//.test(line) && line.endsWith(`/${unit}`))) continue
+        if (
+          !properties.includes("Transient=yes") ||
+          !properties.some(
+            (line) => /^Description=project-registry dev [^/]+\//.test(line) && line.endsWith(`/${unit}`),
+          )
+        )
+          continue
       } catch {
         continue
       }

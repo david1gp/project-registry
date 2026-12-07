@@ -811,7 +811,8 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
     }
     // A refused startup keeps the daemon serving so the refusal stays visible in status and
     // `regenerate --force` remains reachable; Caddy keeps its live config. Other triggers report the error.
-    if (refused && startup) return createResult({ revision: snapshot.revision, changed: false, applied: false, attempts: 1 })
+    if (refused && startup)
+      return createResult({ revision: snapshot.revision, changed: false, applied: false, attempts: 1 })
     return createResultError("caddyApplication", lastError)
   }
 

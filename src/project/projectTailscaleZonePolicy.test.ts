@@ -49,8 +49,13 @@ describe("projectTailscaleZoneClaimValidate", () => {
       expect(projectTailscaleZoneClaimValidate("david", hostname)).toMatchObject({ success: true, data: zone })
     }
     for (const hostname of [
-      "wonder1.de", "david-siewert.com", "*.wonder1.de", "*.david-siewert.com",
-      "evilwonder1.de", "wonder1.de.evil.com", "app.covux-design.de",
+      "wonder1.de",
+      "david-siewert.com",
+      "*.wonder1.de",
+      "*.david-siewert.com",
+      "evilwonder1.de",
+      "wonder1.de.evil.com",
+      "app.covux-design.de",
     ]) {
       expect(projectTailscaleZoneClaimValidate("david", hostname).success).toBe(false)
     }

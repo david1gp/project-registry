@@ -1,11 +1,8 @@
+import { randomUUID } from "node:crypto"
 import { chmod, readFile, rename, unlink, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
-import { randomUUID } from "node:crypto"
 import { createResult, createResultError, type Result } from "#result"
 import { hostsManagedBlockRender } from "./hostsManagedBlockRender.js"
-
-const startMarker = "# BEGIN project-registry managed hosts"
-const endMarker = "# END project-registry managed hosts"
 
 /** Replace only the marked registry block at an explicit output path. */
 export async function hostsManagedBlockReconcile(

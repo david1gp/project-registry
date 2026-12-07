@@ -677,7 +677,7 @@ function metadataTemporaryTextPrefixValid(text: string): boolean {
     const quarantineMarker = ',"quarantinedAt":'
     if (quarantineMarker.startsWith(remainder)) return true
     if (!remainder.startsWith(quarantineMarker)) continue
-    if (/^,\"quarantinedAt\":\d*$/.test(remainder)) return true
+    if (/^,"quarantinedAt":\d*$/.test(remainder)) return true
   }
   return false
 }

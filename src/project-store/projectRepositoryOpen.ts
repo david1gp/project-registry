@@ -29,6 +29,8 @@ import type { UserDefaultDomainMutation } from "../user-default-domain/UserDefau
 import { userDefaultDomainPath } from "../user-default-domain/userDefaultDomainPath.js"
 import { userDefaultDomainSchema } from "../user-default-domain/userDefaultDomainSchema.js"
 import { userDefaultDomainValidate } from "../user-default-domain/userDefaultDomainValidate.js"
+import type { HistoryPushWorker } from "./HistoryPushWorker.js"
+import { historyPushWorkerCreate } from "./historyPushWorkerCreate.js"
 import type { ProjectRepository } from "./ProjectRepository.js"
 import type { ProjectRepositoryEntry } from "./ProjectRepositoryEntry.js"
 import type { ProjectRepositoryMigration } from "./ProjectRepositoryMigration.js"
@@ -43,8 +45,6 @@ import type { ProjectRepositoryTransaction } from "./ProjectRepositoryTransactio
 import type { ProjectRepositoryTransactionOptions } from "./ProjectRepositoryTransactionOptions.js"
 import { projectRepositoryOwnerPath } from "./projectRepositoryOwnerPath.js"
 import { projectRepositoryPath } from "./projectRepositoryPath.js"
-import type { HistoryPushWorker } from "./HistoryPushWorker.js"
-import { historyPushWorkerCreate } from "./historyPushWorkerCreate.js"
 
 const daemonAuthorName = "project-registry"
 const daemonAuthorEmail = "project-registry@localhost"

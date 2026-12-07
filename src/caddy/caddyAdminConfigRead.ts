@@ -1,7 +1,7 @@
 import { createResult, createResultError, type PromiseResult } from "#result"
-import { caddyAdminLoadTimeoutSchedule } from "./caddyAdminLoad.js"
 import type { CaddyFetch } from "./CaddyFetch.js"
 import type { CaddyTimer } from "./CaddyTimer.js"
+import { caddyAdminLoadTimeoutSchedule } from "./caddyAdminLoad.js"
 
 const defaultTimeoutMs = 30_000
 

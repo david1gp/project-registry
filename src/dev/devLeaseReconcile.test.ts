@@ -3,8 +3,8 @@ import { createResult } from "#result"
 import type { DevLeaseTracking } from "./DevLeaseTracking.js"
 import type { DevProcessRunner } from "./DevProcessRunner.js"
 import { devLeaseReconcile } from "./devLeaseReconcile.js"
-import { devLeaseStartsInFlight } from "./devLeaseStartsInFlight.js"
 import type { DevLeaseRecord } from "./devLeaseRecordSchema.js"
+import { devLeaseStartsInFlight } from "./devLeaseStartsInFlight.js"
 import type { DevLeaseTrackingState } from "./devLeaseTrackingState.js"
 
 type RunnerCall = { command: string; args: readonly string[] }
@@ -232,9 +232,14 @@ describe("devLeaseReconcile", () => {
         })
       }
       if (command === "systemctl" && args[0] === "show") {
-        return createResult({ exitCode: 0, stdout: args[1] === "dev-tim-preview.service"
-          ? "Transient=no\nDescription=managed preview\n"
-          : `Transient=yes\nDescription=project-registry dev tim/${args[1]}\n`, stderr: "" })
+        return createResult({
+          exitCode: 0,
+          stdout:
+            args[1] === "dev-tim-preview.service"
+              ? "Transient=no\nDescription=managed preview\n"
+              : `Transient=yes\nDescription=project-registry dev tim/${args[1]}\n`,
+          stderr: "",
+        })
       }
       return createResult({ exitCode: 0, stdout: "", stderr: "" })
     }

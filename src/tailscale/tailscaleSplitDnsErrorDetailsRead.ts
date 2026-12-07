@@ -24,10 +24,10 @@ export function tailscaleSplitDnsErrorDetailsRead(error: { errorData?: string | 
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return details
   const record = parsed as Record<string, unknown>
-  const operationR = a.safeParse(tailscaleSplitDnsOperationSchema, record["operation"])
+  const operationR = a.safeParse(tailscaleSplitDnsOperationSchema, record.operation)
   if (operationR.success) details.operation = operationR.output
-  if (details.statusCode === undefined && statusCodeIsValid(record["statusCode"])) {
-    details.statusCode = record["statusCode"]
+  if (details.statusCode === undefined && statusCodeIsValid(record.statusCode)) {
+    details.statusCode = record.statusCode
   }
   return details
 }

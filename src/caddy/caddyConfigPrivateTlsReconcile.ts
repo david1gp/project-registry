@@ -3,8 +3,8 @@ import type { Project } from "../project/Project.js"
 import { projectDomainNormalize } from "../project/projectDomainNormalize.js"
 import { projectLocalCaddyEntries } from "../project/projectLocalCaddyEntries.js"
 import { projectPrivateTlsAutomationRender } from "../project/projectPrivateTlsAutomation.js"
-import { projectTailscaleZoneClaimValidate } from "../project/projectTailscaleZonePolicy.js"
 import { type ProjectPrivateTlsGateSnapshot, projectPrivateTlsGateDecide } from "../project/projectPrivateTlsGate.js"
+import { projectTailscaleZoneClaimValidate } from "../project/projectTailscaleZonePolicy.js"
 import type { CaddyConfig } from "./CaddyConfig.js"
 
 type TlsMerge = {

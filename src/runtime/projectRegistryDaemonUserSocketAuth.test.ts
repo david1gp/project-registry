@@ -4,8 +4,8 @@ import { homedir, userInfo } from "node:os"
 import { join } from "node:path"
 import { createResult, createResultError } from "#result"
 import type { CaddyApplication } from "../caddy/CaddyApplication.js"
-import { projectRepositoryOpen } from "../project-store/projectRepositoryOpen.js"
 import { projectRegistryCliRun } from "../cli/projectRegistryCliRun.js"
+import { projectRepositoryOpen } from "../project-store/projectRepositoryOpen.js"
 import { projectRegistryDaemonOpen } from "./projectRegistryDaemonOpen.js"
 import { projectRegistryDaemonPosixDefault } from "./projectRegistryDaemonPosixDefault.js"
 import { projectRegistryDaemonServerDefault } from "./projectRegistryDaemonServerDefault.js"
@@ -245,11 +245,20 @@ test("write-all identity can create and edit other owners without ACL or delete 
     const path = `/api/v1/users/${other}/projects`
     const listed = await harness.request(path)
     expect(listed.status).toBe(200)
-    const initial = await listed.json() as { data: { revision: string } }
-    expect((await harness.request(path, "POST", { expectedRevision: initial.data.revision, name: "writer-test" })).status).toBe(201)
+    const initial = (await listed.json()) as { data: { revision: string } }
+    expect(
+      (await harness.request(path, "POST", { expectedRevision: initial.data.revision, name: "writer-test" })).status,
+    ).toBe(201)
     const snapshot = await harness.repository.read()
     if (!snapshot.success) throw new Error(snapshot.errorMessage)
-    expect((await harness.request(`${path}/writer-test`, "PATCH", { expectedRevision: snapshot.data.revision, labels: { section: "test" } })).status).toBe(200)
+    expect(
+      (
+        await harness.request(`${path}/writer-test`, "PATCH", {
+          expectedRevision: snapshot.data.revision,
+          labels: { section: "test" },
+        })
+      ).status,
+    ).toBe(200)
     expect((await harness.request(`${path}/writer-test/fix-acl`, "POST", {})).status).toBe(403)
     expect((await harness.request(`${path}/writer-test`, "DELETE", {})).status).toBe(403)
     expect((await harness.request(`/api/v1/users/${harness.owner}/projects`)).status).toBe(200)

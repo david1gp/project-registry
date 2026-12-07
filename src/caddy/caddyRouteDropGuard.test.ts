@@ -31,7 +31,7 @@ function caddyAdminFake(options: { readStatus?: number } = {}) {
     loads,
     reads: () => reads,
     live: () => live,
-    fetch: async (url: string, init: RequestInit) => {
+    fetch: async (_url: string, init: RequestInit) => {
       if (init.method === "GET") {
         reads += 1
         if (options.readStatus !== undefined) return new Response("unavailable", { status: options.readStatus })

@@ -162,7 +162,7 @@ describe("cloudflareDnsReconcile", () => {
   })
 
   test("reports ambiguous same-type records without mutation", async () => {
-    const mock = fetchCreate((url, init) => {
+    const mock = fetchCreate((url) => {
       if (url.pathname.endsWith("/zones")) return json(zoneResult())
       if (url.pathname.endsWith("/dns_records")) {
         return json(

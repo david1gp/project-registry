@@ -1,7 +1,7 @@
+import { expect, test } from "bun:test"
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { expect, test } from "bun:test"
 import { localCertificatesProvisionerCreate } from "./localCertificatesProvisionerCreate.js"
 
 test("certificate provisioning normalizes domains and reuses paths until the domain set changes", async () => {

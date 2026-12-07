@@ -66,7 +66,7 @@ describe("cloudflareZarazAutoInjectDisable", () => {
     expect(result).toMatchObject({ success: true, data: { action: "disabled" } })
     expect(putBody).toEqual({
       ...source,
-      settings: { ...(source["settings"] as Record<string, unknown>), autoInjectScript: false },
+      settings: { ...(source.settings as Record<string, unknown>), autoInjectScript: false },
     })
     expect(calls.map((call) => `${call.init.method ?? "GET"} ${call.path}`)).toEqual([
       "GET /zones/zone-id/settings/zaraz/workflow",
@@ -122,7 +122,7 @@ describe("cloudflareZarazAutoInjectDisable", () => {
     expect(result).toMatchObject({ success: true, data: { action: "disabled" } })
     expect(putBody).toEqual({
       ...exported,
-      settings: { ...(exported["settings"] as Record<string, unknown>), autoInjectScript: false },
+      settings: { ...(exported.settings as Record<string, unknown>), autoInjectScript: false },
     })
 
     const failing = requestCreate((path) => {

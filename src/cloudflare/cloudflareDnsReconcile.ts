@@ -4,8 +4,8 @@ import { createResult, createResultError, type PromiseResult, type Result, type 
 import type { CloudflareDnsReconcileOptions } from "./CloudflareDnsReconcileOptions.js"
 import type { CloudflareDnsReconcileResult } from "./CloudflareDnsReconcileResult.js"
 import type { CloudflareDnsRecord } from "./CloudflareDnsRecord.js"
-import type { CloudflareDnsOperation } from "./cloudflareDnsOperationSchema.js"
 import { cloudflareDnsErrorDataCreate } from "./cloudflareDnsErrorDataCreate.js"
+import type { CloudflareDnsOperation } from "./cloudflareDnsOperationSchema.js"
 
 const defaultTimeoutMs = 30_000
 const defaultApiBaseUrl = "https://api.cloudflare.com/client/v4"

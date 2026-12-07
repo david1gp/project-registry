@@ -1,4 +1,4 @@
-import { realpath as fsRealpath, readFile as fsReadFile, stat as fsStat } from "node:fs/promises"
+import { readFile as fsReadFile, realpath as fsRealpath, stat as fsStat } from "node:fs/promises"
 import type { DevProjectFilesystem } from "./DevProjectFilesystem.js"
 
 export function devProjectFilesystemDefault(): DevProjectFilesystem {

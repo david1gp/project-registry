@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { createResult } from "#result"
 import type { Project } from "../project/Project.js"
+import type { ProjectRegistryDaemonCloudflareDnsTrackingState } from "./ProjectRegistryDaemonCloudflareDnsTrackingState.js"
 import { projectRegistryCredentialOwnerAliasWrap } from "./projectRegistryCredentialOwnerAliasWrap.js"
 import { projectRegistryDaemonCloudflareDnsCreate } from "./projectRegistryDaemonCloudflareDnsCreate.js"
-import type { ProjectRegistryDaemonCloudflareDnsTrackingState } from "./ProjectRegistryDaemonCloudflareDnsTrackingState.js"
 import { projectRegistryDaemonCloudflareZoneCredentialsCreate } from "./projectRegistryDaemonCloudflareZoneCredentialsCreate.js"
 
 const aliases = { shared: "leo" }

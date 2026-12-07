@@ -18,8 +18,8 @@ describe("tailscaleSplitDnsAuthValidate", () => {
     expect(result.success).toBe(true)
     if (!result.success) return
     expect(result.data.url).toBe("https://api.tailscale.com/api/v2/tailnet/example.com/dns/split-dns")
-    expect(result.data.headers["accept"]).toBe("application/json")
-    expect(typeof result.data.headers["authorization"]).toBe("string")
+    expect(result.data.headers.accept).toBe("application/json")
+    expect(typeof result.data.headers.authorization).toBe("string")
   })
 
   test("rejects missing credentials and non-https URLs", () => {

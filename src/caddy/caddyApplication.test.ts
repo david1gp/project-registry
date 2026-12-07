@@ -401,7 +401,11 @@ describe("caddyAdminLoad", () => {
       { adminUrl: "http://caddy.test", fetch: async () => new Response("bad route", { status: 400 }) },
     )
 
-    expect(result).toEqual({ success: false, op: "caddyAdminLoad", errorMessage: "caddy admin load failed (status 400): bad route" })
+    expect(result).toEqual({
+      success: false,
+      op: "caddyAdminLoad",
+      errorMessage: "caddy admin load failed (status 400): bad route",
+    })
   })
 
   test("limits long Caddy error bodies", async () => {
@@ -415,15 +419,32 @@ describe("caddyAdminLoad", () => {
     const response = new Response("unavailable", { status: 500 })
     await response.text()
     const result = await caddyAdminLoad({}, { fetch: async () => response })
-    expect(result).toEqual({ success: false, op: "caddyAdminLoad", errorMessage: "caddy admin load failed (status 500)" })
+    expect(result).toEqual({
+      success: false,
+      op: "caddyAdminLoad",
+      errorMessage: "caddy admin load failed (status 500)",
+    })
   })
 
   test("cancels a stalled error response body on timeout", async () => {
     const fakeTimer = timeoutTimerFake()
     let cancelled = false
     let reading!: () => void
-    const bodyReading = new Promise<void>((resolve) => { reading = resolve })
-    const response = new Response(new ReadableStream({ pull: reading, cancel: () => { cancelled = true } }, { highWaterMark: 0 }), { status: 500 })
+    const bodyReading = new Promise<void>((resolve) => {
+      reading = resolve
+    })
+    const response = new Response(
+      new ReadableStream(
+        {
+          pull: reading,
+          cancel: () => {
+            cancelled = true
+          },
+        },
+        { highWaterMark: 0 },
+      ),
+      { status: 500 },
+    )
     const resultPromise = caddyAdminLoad({}, { timer: fakeTimer.timer, fetch: async () => response })
     await bodyReading
     fakeTimer.fireTimeout()

@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdtemp, mkdir, realpath, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createResult } from "#result"
 import type { DevLeaseTracking } from "./DevLeaseTracking.js"
 import type { DevProcessRunner } from "./DevProcessRunner.js"
+import { devLeaseDownUseCase } from "./devLeaseDownUseCase.js"
 import type { DevLeaseRecord } from "./devLeaseRecordSchema.js"
 import type { DevLeaseTrackingState } from "./devLeaseTrackingState.js"
-import { devLeaseDownUseCase } from "./devLeaseDownUseCase.js"
 
 type RunnerCall = { command: string; args: readonly string[]; input: string }
 

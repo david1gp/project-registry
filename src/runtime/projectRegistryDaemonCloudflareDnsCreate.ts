@@ -1,10 +1,10 @@
 import * as a from "valibot"
 import { createResult, createResultError, type PromiseResult, type Result } from "#result"
-import { cloudflareDnsErrorDetailsRead } from "../cloudflare/cloudflareDnsErrorDetailsRead.js"
 import type { CloudflareDnsFetch } from "../cloudflare/CloudflareDnsFetch.js"
 import type { CloudflareDnsReconcileResult } from "../cloudflare/CloudflareDnsReconcileResult.js"
 import type { CloudflareDnsTrackedRecord } from "../cloudflare/CloudflareDnsTrackedRecord.js"
 import { cloudflareDnsDeleteById } from "../cloudflare/cloudflareDnsDeleteById.js"
+import { cloudflareDnsErrorDetailsRead } from "../cloudflare/cloudflareDnsErrorDetailsRead.js"
 import { cloudflareDnsReconcile } from "../cloudflare/cloudflareDnsReconcile.js"
 import type { Project } from "../project/Project.js"
 import { projectCaddyEntries } from "../project/projectCaddyEntries.js"
@@ -17,8 +17,8 @@ import type { ProjectService } from "../project/projectServiceSchema.js"
 import type { ProjectRegistryDaemonCloudflareDnsTracking } from "./ProjectRegistryDaemonCloudflareDnsTracking.js"
 import type { ProjectRegistryDaemonCloudflareDnsTrackingState } from "./ProjectRegistryDaemonCloudflareDnsTrackingState.js"
 import {
-  projectRegistryDaemonCloudflareDnsStatusSchema,
   type ProjectRegistryDaemonCloudflareDnsStatus,
+  projectRegistryDaemonCloudflareDnsStatusSchema,
 } from "./projectRegistryDaemonCloudflareDnsStatusSchema.js"
 
 // Retry wake-up cadence. The queue is event-driven: project commands queue
@@ -742,9 +742,14 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
       const externalProjectKeys = projectKeysForExternalHostname(projects, hostname)
       const privateProjectKeys = projectKeysForPrivateHostname(projects, hostname)
       if (projectKeys.length > 0 && privateProjectKeys.length > 0) continue
-      if (configuredOwners !== undefined && projectKeys.length === 0 && externalProjectKeys.length === 0 &&
-          privateProjectKeys.length === 0 && record.projectKeys.length > 0 &&
-          record.projectKeys.every((key) => !configuredOwners.has(key.owner))) {
+      if (
+        configuredOwners !== undefined &&
+        projectKeys.length === 0 &&
+        externalProjectKeys.length === 0 &&
+        privateProjectKeys.length === 0 &&
+        record.projectKeys.length > 0 &&
+        record.projectKeys.every((key) => !configuredOwners.has(key.owner))
+      ) {
         next.records = next.records.filter((entry) => recordKeyValue(entry) !== recordKeyValue(record))
         forgottenNames.push(record.name)
         changed = true
@@ -777,7 +782,11 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
       return
     }
     if (forgottenNames.length > 0) {
-      logEvent("tracking", "success", { operation: "forget", reason: "owner-removed", detail: forgottenNames.sort().join(",") })
+      logEvent("tracking", "success", {
+        operation: "forget",
+        reason: "owner-removed",
+        detail: forgottenNames.sort().join(","),
+      })
     }
     if (changed) {
       successRecord()

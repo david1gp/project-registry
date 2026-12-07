@@ -1,5 +1,5 @@
-import type { ProjectKey } from "./projectKey.js"
 import type { ProjectOrganizationEntry } from "./ProjectOrganizationEntry.js"
+import type { ProjectKey } from "./projectKey.js"
 
 export type ProjectOrganizationRequest =
   | {

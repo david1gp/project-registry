@@ -112,13 +112,20 @@ export function managedServicesCreate(options: ManagedServicesCreateOptions): Ma
   async function legacyEntryResolve(entry: ManagedServiceEntry): PromiseResult<ManagedServiceEntry> {
     try {
       for (const unit of [entry.unit, entry.unit.replace(/\.service$/, ".timer")]) {
-        const content = await options.filesystem.readPrefix(join(config.unitDirectory, `proj-${unit}`), Buffer.byteLength(managedServiceUnitMarker) + 1)
+        const content = await options.filesystem.readPrefix(
+          join(config.unitDirectory, `proj-${unit}`),
+          Buffer.byteLength(managedServiceUnitMarker) + 1,
+        )
         if (content === managedServiceUnitMarker || content === `${managedServiceUnitMarker}\n`)
           return createResult({ ...entry, unit: `proj-${entry.unit}` })
       }
       return createResult(entry)
     } catch {
-      return createResultErrorCode("managedServicesLegacyResolve", "Could not check legacy unit state.", "services.unavailable")
+      return createResultErrorCode(
+        "managedServicesLegacyResolve",
+        "Could not check legacy unit state.",
+        "services.unavailable",
+      )
     }
   }
 

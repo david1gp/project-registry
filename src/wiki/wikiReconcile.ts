@@ -1,12 +1,13 @@
-import { YAML } from "bun"
-import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile, chown } from "node:fs/promises"
+import type { Dirent, Stats } from "node:fs"
+import { chown, lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises"
 import { basename, join, resolve, sep } from "node:path"
+import { YAML } from "bun"
 import * as a from "valibot"
 import { createResult, createResultError, type Result } from "#result"
-import { projectCanonicalSchema, type ProjectCanonical } from "../project/projectCanonicalSchema.js"
+import { type ProjectCanonical, projectCanonicalSchema } from "../project/projectCanonicalSchema.js"
 import { wikiProjectFrontmatterBuild } from "./wikiProjectFrontmatter.js"
 import { wikiProjectNameNormalize } from "./wikiProjectNameNormalize.js"
-import { wikiProjectResolve, type WikiProjectEntry } from "./wikiProjectResolve.js"
+import { type WikiProjectEntry, wikiProjectResolve } from "./wikiProjectResolve.js"
 
 export type WikiReconcileLogger = {
   info?: (message: string) => void
@@ -194,7 +195,7 @@ async function wikiReconcileScan(
     { parent: "Externe", base: join(root, "Projekte", "Externe", "Archiv") },
   ]
   for (const { parent, base, skipNames } of scanBases) {
-    let dirents
+    let dirents: Dirent[]
     try {
       dirents = await readdir(base, { withFileTypes: true })
     } catch (error) {
@@ -207,7 +208,7 @@ async function wikiReconcileScan(
       if (dirent.name.startsWith(".")) continue
       if (skipNames?.has(dirent.name)) continue
       const folderPath = join(base, dirent.name)
-      let folderStat
+      let folderStat: Stats
       try {
         folderStat = await lstat(folderPath)
       } catch {
@@ -297,7 +298,6 @@ async function wikiReconcileScan(
             "warn",
             `wiki: skipping unreadable note ${ancillaryPath}: ${(error as Error).message}`,
           )
-          continue
         }
       }
       const noteName = primaryName ?? `${dirent.name}.md`
@@ -324,7 +324,7 @@ export async function wikiReconcile(input: WikiReconcileInput): Promise<Result<W
     return createResultError(op, "wiki root must be a non-empty path")
   }
   const root = resolve(input.root)
-  let rootStat
+  let rootStat: Stats
   try {
     rootStat = await stat(root)
   } catch {

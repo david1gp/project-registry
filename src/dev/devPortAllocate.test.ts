@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import { projectNormalize } from "../project/projectNormalize.js"
 import type { Project } from "../project/projectSchema.js"
-import { devPortAllocate } from "./devPortAllocate.js"
 import type { DevLeaseRecord } from "./devLeaseRecordSchema.js"
+import { devPortAllocate } from "./devPortAllocate.js"
 
 function project(owner: string, name: string, port: number, disabled = false): Project {
   const result = projectNormalize({

@@ -88,11 +88,14 @@ describe("managedServicesCreate", () => {
   test("start and restart refuse a legacy unit when migration cannot stop it", async () => {
     for (const action of ["start", "restart"] as const) {
       const calls: RunnerCall[] = []
-      const filesystem = managedServiceFilesystemFake({ "/etc/systemd/system/proj-archive-web.service": "# managed-by: project-registry\n" })
+      const filesystem = managedServiceFilesystemFake({
+        "/etc/systemd/system/proj-archive-web.service": "# managed-by: project-registry\n",
+      })
       const services = managedServicesCreate({
         config: managedServiceConfigFixture,
         projectsRead: async () => createResult(projects),
-        filesystem, projectFilesystem,
+        filesystem,
+        projectFilesystem,
         runner: managedServiceRunnerFake(calls, ({ args }) => {
           if (args[0] === "is-enabled") return { exitCode: 0, stdout: "enabled" }
           if (args[0] === "is-active") return { exitCode: 0, stdout: "active" }

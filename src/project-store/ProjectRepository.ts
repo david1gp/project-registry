@@ -3,6 +3,7 @@ import type { PromiseResult } from "#result"
 import type { ProjectKey } from "../project/projectKey.js"
 import type { UserDefaultDomainEntry } from "../user-default-domain/UserDefaultDomainEntry.js"
 import type { UserDefaultDomainMutation } from "../user-default-domain/UserDefaultDomainMutation.js"
+import type { HistoryPushWorker } from "./HistoryPushWorker.js"
 import type { ProjectRepositoryEntry } from "./ProjectRepositoryEntry.js"
 import type { ProjectRepositoryMigration } from "./ProjectRepositoryMigration.js"
 import type { ProjectRepositoryMigrationOptions } from "./ProjectRepositoryMigrationOptions.js"
@@ -12,7 +13,6 @@ import type { ProjectRepositoryReadiness } from "./ProjectRepositoryReadiness.js
 import type { ProjectRepositorySnapshot } from "./ProjectRepositorySnapshot.js"
 import type { ProjectRepositoryTransaction } from "./ProjectRepositoryTransaction.js"
 import type { ProjectRepositoryTransactionOptions } from "./ProjectRepositoryTransactionOptions.js"
-import type { HistoryPushWorker } from "./HistoryPushWorker.js"
 
 export interface ProjectRepository {
   historyPush?: HistoryPushWorker

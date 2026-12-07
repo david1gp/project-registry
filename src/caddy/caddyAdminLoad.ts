@@ -65,7 +65,9 @@ async function caddyAdminLoadErrorBody(response: unknown, signal: AbortSignal): 
       return ""
     }
     const reader = response.body.getReader()
-    const cancel = () => { void reader.cancel().catch(() => undefined) }
+    const cancel = () => {
+      void reader.cancel().catch(() => undefined)
+    }
     signal.addEventListener("abort", cancel, { once: true })
     if (signal.aborted) cancel()
     try {

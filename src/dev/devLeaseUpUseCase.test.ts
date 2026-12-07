@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdtemp, mkdir, realpath, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createResult } from "#result"
@@ -84,7 +84,12 @@ function filesystemCreate(): DevProjectFilesystem {
 
 function clockCreate(start = 1_700_000_000_000): { now: () => number; advance: (ms: number) => void } {
   let now = start
-  return { now: () => now, advance: (ms) => void (now += ms) }
+  return {
+    now: () => now,
+    advance: (ms) => {
+      now += ms
+    },
+  }
 }
 
 type Harness = {
@@ -715,10 +720,10 @@ describe("devLeaseUpUseCase", () => {
   test("worktrees select their matching root and have independent leases", async () => {
     const temp = await mkdtemp(join(tmpdir(), "registry-instances-"))
     try {
-      const a = join(temp, "a"),
-        b = join(temp, "b"),
-        main = join(b, "akademie"),
-        wt = join(temp, "wt")
+      const a = join(temp, "a")
+      const b = join(temp, "b")
+      const main = join(b, "akademie")
+      const wt = join(temp, "wt")
       await mkdir(join(a, "akademie"), { recursive: true })
       await mkdir(main, { recursive: true })
       for (const dir of [join(a, "akademie"), main]) {

@@ -1,14 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { gitStoreOpen, gitStoreRun, gitStoreWrite } from "#git-store"
 import { createResult } from "#result"
@@ -369,7 +360,7 @@ describe("projectRepositoryOpen", () => {
 
     const indexLock = join(directory, ".git/index.lock")
     writeFileSync(indexLock, "")
-    let transaction
+    let transaction: Awaited<ReturnType<typeof openR.data.transact>>
     try {
       transaction = await openR.data.transact({
         actor: "alice",

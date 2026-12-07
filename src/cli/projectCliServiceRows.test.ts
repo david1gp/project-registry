@@ -61,7 +61,9 @@ describe("projectCliServiceRows", () => {
   })
 
   test("exposes a recorded systemd manager in the CLI row", () => {
-    const rows = projectCliServiceRows(project([{ id: "worker", units: ["w.service"], ownership: "registry", caddy: null, systemdManager: "david" }]))
+    const rows = projectCliServiceRows(
+      project([{ id: "worker", units: ["w.service"], ownership: "registry", caddy: null, systemdManager: "david" }]),
+    )
     expect(rows[0]?.systemdManager).toBe("david")
     expect(projectCliServiceRows(project([]))[0]).not.toHaveProperty("systemdManager")
   })

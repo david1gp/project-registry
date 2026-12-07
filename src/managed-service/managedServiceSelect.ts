@@ -21,7 +21,11 @@ export function managedServiceSelect(
     (entry) => entry.project === project && (serviceId === undefined || entry.serviceId === serviceId),
   )
   if (conflict !== undefined) {
-    return createResultErrorCode(op, `${conflict.unit} is claimed by more than one registry service`, "projects.conflict")
+    return createResultErrorCode(
+      op,
+      `${conflict.unit} is claimed by more than one registry service`,
+      "projects.conflict",
+    )
   }
   if (matches.length === 0) {
     const target = serviceId === undefined ? project : `${project} --service ${serviceId}`

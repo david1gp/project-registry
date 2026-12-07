@@ -1,6 +1,6 @@
 import { createResult, createResultError, type Result } from "#result"
-import { projectLocalCaddyEntries } from "../project/projectLocalCaddyEntries.js"
 import type { ProjectCanonical } from "../project/projectCanonicalSchema.js"
+import { projectLocalCaddyEntries } from "../project/projectLocalCaddyEntries.js"
 import { projectMigrate } from "../project/projectMigrate.js"
 import type { CaddyConfig } from "./CaddyConfig.js"
 import type { CaddyConfigInspection } from "./CaddyConfigInspection.js"

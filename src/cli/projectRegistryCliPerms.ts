@@ -64,9 +64,7 @@ export async function projectRegistryCliPerms(options: {
       const candidate = join(entry.root, options.project)
       try {
         if ((await lstat(candidate)).isDirectory()) targets.push({ root: entry.root, projects: [options.project] })
-      } catch {
-        continue // Absent under this root; the walk below reports when absent everywhere.
-      }
+      } catch {}
     }
     if (targets.length === 0)
       return {

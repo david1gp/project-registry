@@ -31,7 +31,13 @@ export async function devCheckoutFilesystemResolve(
     (process.getuid?.() === 0
       ? (path: string, username: string, isDirectory: boolean) =>
           devAccessProcessRun("/usr/sbin/runuser", [
-            "-u", username, "--", "/usr/bin/test", "-r", path, ...(isDirectory ? ["-a", "-x", path] : []),
+            "-u",
+            username,
+            "--",
+            "/usr/bin/test",
+            "-r",
+            path,
+            ...(isDirectory ? ["-a", "-x", path] : []),
           ])
       : undefined)
   const groups = new Set<number>()

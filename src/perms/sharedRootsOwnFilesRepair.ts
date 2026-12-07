@@ -71,7 +71,7 @@ export async function sharedRootsOwnFilesRepair(
   }
 
   const repairPath = async (path: string, gid: number, inNodeModules: boolean): Promise<void> => {
-    let info
+    let info: Awaited<ReturnType<typeof lstat>>
     try {
       info = await lstat(path)
     } catch {
@@ -91,7 +91,7 @@ export async function sharedRootsOwnFilesRepair(
     if (info.isDirectory()) {
       if (!inNodeModules && base === ".git") return // Git keeps its own objects group read-only.
       const nextModules = inNodeModules || base === "node_modules"
-      let entries
+      let entries: string[]
       try {
         entries = await readdir(path)
       } catch (error) {
@@ -136,7 +136,7 @@ export async function sharedRootsOwnFilesRepair(
   for (const { root, gid } of targets) {
     const starts = projects.length > 0 ? projects.map((name) => join(root, name)) : [root]
     for (const start of starts) {
-      let info
+      let info: Awaited<ReturnType<typeof lstat>>
       try {
         info = await lstat(start)
       } catch (error) {
@@ -151,7 +151,7 @@ export async function sharedRootsOwnFilesRepair(
         await repairPath(start, gid, false)
         continue
       }
-      let names
+      let names: string[]
       try {
         names = await readdir(start)
       } catch (error) {

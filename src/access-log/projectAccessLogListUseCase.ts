@@ -1,9 +1,9 @@
 import { createResult, createResultError, type PromiseResult, type Result, type ResultErr } from "#result"
 import type { ProjectAccess } from "../access/ProjectAccess.js"
-import { projectOwnerAuthorize } from "../project/projectOwnerAuthorize.js"
 import { projectCanonicalToLegacy } from "../project/projectCanonicalToLegacy.js"
 import { projectGetUseCase } from "../project/projectGetUseCase.js"
 import type { ProjectKey } from "../project/projectKey.js"
+import { projectOwnerAuthorize } from "../project/projectOwnerAuthorize.js"
 import type { ProjectRepository } from "../project-store/ProjectRepository.js"
 import type {
   ProjectAccessLogPage,

@@ -1,5 +1,5 @@
-import type { CaddyProcessRunOptions } from "./CaddyProcessRunOptions.js"
 import type { CaddyProcessRunner } from "./CaddyProcessRunner.js"
+import type { CaddyProcessRunOptions } from "./CaddyProcessRunOptions.js"
 import { caddyProcessRun } from "./caddyProcessRun.js"
 
 export function caddyProcessRunnerAsUser(user: string, group: string): CaddyProcessRunner {

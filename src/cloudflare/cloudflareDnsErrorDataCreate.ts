@@ -12,10 +12,10 @@ export function cloudflareDnsErrorDataCreate(details: {
     details.statusCode >= 100 &&
     details.statusCode <= 599
   ) {
-    data["statusCode"] = details.statusCode
+    data.statusCode = details.statusCode
   }
   const cloudflareCode = cloudflareCodeExtract(details.body)
-  if (cloudflareCode !== undefined) data["cloudflareCode"] = cloudflareCode
+  if (cloudflareCode !== undefined) data.cloudflareCode = cloudflareCode
   return JSON.stringify(data)
 }
 

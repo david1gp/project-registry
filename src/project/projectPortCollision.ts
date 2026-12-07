@@ -1,7 +1,7 @@
 import type { Project } from "./Project.js"
-import { projectLocalCaddyEntries } from "./projectLocalCaddyEntries.js"
 import type { ProjectKey } from "./projectKey.js"
 import { projectKeyEqual } from "./projectKeyEqual.js"
+import { projectLocalCaddyEntries } from "./projectLocalCaddyEntries.js"
 
 export function projectPortCollision(
   projects: readonly Project[],

@@ -16,7 +16,7 @@ export function tailscaleSplitDnsErrorDataCreate(details: {
     details.statusCode >= 100 &&
     details.statusCode <= 599
   ) {
-    data["statusCode"] = details.statusCode
+    data.statusCode = details.statusCode
   }
   return JSON.stringify(data)
 }

@@ -173,7 +173,9 @@ function accessCreate(
       access.actorCalls += 1
       return access.actorResult ?? createResult(actor)
     },
-    ownerRoleResolve: async (owner: string): Promise<Result<Role | "shared-member" | "reader-all" | "writer-all" | undefined>> => {
+    ownerRoleResolve: async (
+      owner: string,
+    ): Promise<Result<Role | "shared-member" | "reader-all" | "writer-all" | undefined>> => {
       access.ownerCalls.push(owner)
       return access.ownerResult ?? createResult(ownerRoles[owner])
     },
@@ -1285,10 +1287,7 @@ describe("project use cases", () => {
   })
 
   test("creates a private apex only when the operator grandfather list names it exactly", async () => {
-    const access = accessCreate(
-      { subject: "admin-subject", username: "admin", role: "admin" },
-      { shared: "admin" },
-    )
+    const access = accessCreate({ subject: "admin-subject", username: "admin", role: "admin" }, { shared: "admin" })
     const apexInput = {
       owner: "shared",
       name: "project-dashboard",
@@ -1663,18 +1662,27 @@ describe("writer-all role", () => {
     expect((await projectListUseCase(options)).success).toBe(true)
     expect((await projectGetUseCase(options, key)).success).toBe(true)
     expect((await projectHistory(options, key, 5)).success).toBe(true)
-    expect((await projectCreate(options, { owner: "leo", name: "new-one" }, { expectedRevision: currentRevision })).success).toBe(true)
-    expect((await projectEdit(options, key, { ...key, description: "changed" }, { expectedRevision: currentRevision })).success).toBe(true)
+    expect(
+      (await projectCreate(options, { owner: "leo", name: "new-one" }, { expectedRevision: currentRevision })).success,
+    ).toBe(true)
+    expect(
+      (await projectEdit(options, key, { ...key, description: "changed" }, { expectedRevision: currentRevision }))
+        .success,
+    ).toBe(true)
     for (const result of [
       await projectDelete(options, key, { expectedRevision: currentRevision }),
       await projectServiceDelete(options, key, "default", { expectedRevision: currentRevision }),
       await projectMove(options, key, "david", undefined, { expectedRevision: currentRevision }),
-    ]) expect(result).toMatchObject({ success: false, code: "projects.forbidden" })
+    ])
+      expect(result).toMatchObject({ success: false, code: "projects.forbidden" })
   })
 
   test("writer-all rejects invalid actors", async () => {
     const access = accessCreate({ subject: null, username: "projects", role: undefined }, { leo: "writer-all" })
-    const result = await projectGetUseCase(useCaseOptions(repositoryCreate([project("leo", "alpha")]), access), { owner: "leo", name: "alpha" })
+    const result = await projectGetUseCase(useCaseOptions(repositoryCreate([project("leo", "alpha")]), access), {
+      owner: "leo",
+      name: "alpha",
+    })
     expect(result).toMatchObject({ success: false, code: "projects.forbidden" })
   })
 })

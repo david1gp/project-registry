@@ -13,15 +13,24 @@ describe("devListeningSockets", () => {
       if (address === null || typeof address === "string") throw new Error("no TCP address")
       const result = await devListeningSockets(async (command, args) => {
         const child = Bun.spawn([command, ...args], { stdout: "pipe", stderr: "pipe" })
-        return createResult({ exitCode: await child.exited, stdout: await new Response(child.stdout).text(), stderr: await new Response(child.stderr).text() })
+        return createResult({
+          exitCode: await child.exited,
+          stdout: await new Response(child.stdout).text(),
+          stderr: await new Response(child.stderr).text(),
+        })
       })
       expect(result.success).toBe(true)
       if (!result.success) return
       expect(result.data.some((socket) => socket.port === address.port)).toBe(true)
-      const allocated = devPortAllocate([], [], { from: address.port, to: address.port }, result.data.map((socket) => socket.port))
+      const allocated = devPortAllocate(
+        [],
+        [],
+        { from: address.port, to: address.port },
+        result.data.map((socket) => socket.port),
+      )
       expect(allocated.success).toBe(false)
     } finally {
-      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+      await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
     }
   })
 })

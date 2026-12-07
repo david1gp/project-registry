@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import * as a from "valibot"
 import { createResult, createResultError, type PromiseResult } from "#result"
-import { caddyJsonObjectSchema, type CaddyJsonObject } from "./caddyJsonObjectSchema.js"
+import { type CaddyJsonObject, caddyJsonObjectSchema } from "./caddyJsonObjectSchema.js"
 
 /** Read an immutable, full Caddy JSON baseline once at daemon open. */
 export async function caddyConfigBaseRead(path: string): PromiseResult<CaddyJsonObject> {

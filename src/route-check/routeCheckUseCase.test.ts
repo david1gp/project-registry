@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { createResult, createResultErrorCode } from "#result"
 import type { ProjectAccess } from "../access/ProjectAccess.js"
-import type { ProjectRepository } from "../project-store/ProjectRepository.js"
 import type { ProjectUseCaseOptions } from "../project/ProjectUseCaseOptions.js"
-import { routeCheckProbe, type RouteCheckProbeRow } from "./routeCheckProbe.js"
+import type { ProjectRepository } from "../project-store/ProjectRepository.js"
+import { type RouteCheckProbeRow, routeCheckProbe } from "./routeCheckProbe.js"
 import { routeCheckUseCase } from "./routeCheckUseCase.js"
 
 const revision = "a".repeat(40)

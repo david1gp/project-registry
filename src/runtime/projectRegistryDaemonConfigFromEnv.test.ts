@@ -255,9 +255,13 @@ describe("write-all identities configuration", () => {
   test("parses unique valid identities and defaults to no writers", () => {
     const base = { PROJECT_REGISTRY_REPOSITORY_PATH: "/tmp/repo" }
     expect(projectRegistryDaemonConfigFromEnv(base)).toMatchObject({ success: true, data: { writeAllIdentities: [] } })
-    expect(projectRegistryDaemonConfigFromEnv({ ...base, PROJECT_REGISTRY_WRITE_ALL_IDENTITIES: " projects , writer " })).toMatchObject({ success: true, data: { writeAllIdentities: ["projects", "writer"] } })
+    expect(
+      projectRegistryDaemonConfigFromEnv({ ...base, PROJECT_REGISTRY_WRITE_ALL_IDENTITIES: " projects , writer " }),
+    ).toMatchObject({ success: true, data: { writeAllIdentities: ["projects", "writer"] } })
     for (const value of ["projects,projects", "bad name"]) {
-      expect(projectRegistryDaemonConfigFromEnv({ ...base, PROJECT_REGISTRY_WRITE_ALL_IDENTITIES: value }).success).toBe(false)
+      expect(
+        projectRegistryDaemonConfigFromEnv({ ...base, PROJECT_REGISTRY_WRITE_ALL_IDENTITIES: value }).success,
+      ).toBe(false)
     }
   })
 })
