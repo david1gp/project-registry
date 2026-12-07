@@ -5,7 +5,7 @@ set -euo pipefail
 # env payload relative to its own location, so running it from a stale clone
 # (e.g. ~/leo_internal/dev-servers) would apply an outdated payload.
 DEV_SERVERS_DIR="${DEV_SERVERS_DIR:-/servers/dev-servers}"
-INSTALLER="$DEV_SERVERS_DIR/wonder1-server/caddy/install/wonder1ProjectRegistryInstallCli.ts"
+INSTALLER="$DEV_SERVERS_DIR/wonder1/caddy/install/wonder1ProjectRegistryInstallCli.ts"
 
 if [[ ! -f "$INSTALLER" ]]; then
   printf 'ops/deploy.sh: installer not found: %s\n' "$INSTALLER" >&2
