@@ -225,6 +225,8 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
   enabled: boolean
   configuredOwners?: readonly string[]
   credentialResolve?: (owner: string) => PromiseResult<string | undefined>
+  /** Hostname-aware credential lookup; takes precedence over `credentialResolve` for DNS operations. */
+  hostnameCredentialResolve?: (owner: string, hostname: string) => PromiseResult<string | undefined>
   timeoutMs: number
   serverIpCurrent: () => string | undefined
   timer: {
@@ -464,10 +466,14 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
     return pendingProjects.get(keyValue)?.sequence === sequence
   }
 
-  async function tokenForOwner(owner: string): Promise<Result<string | undefined>> {
-    if (options.credentialResolve === undefined) return createResult(undefined)
+  async function tokenForOwner(owner: string, hostname?: string): Promise<Result<string | undefined>> {
+    const hostnameResolve = options.hostnameCredentialResolve
+    if (options.credentialResolve === undefined && hostnameResolve === undefined) return createResult(undefined)
     try {
-      const result = await options.credentialResolve(owner)
+      const result =
+        hostnameResolve !== undefined && hostname !== undefined
+          ? await hostnameResolve(owner, hostname)
+          : await options.credentialResolve!(owner)
       if (typeof result !== "object" || result === null || typeof result.success !== "boolean") {
         return createResultError(
           "projectRegistryDaemonCloudflareDnsCredentialResolve",
@@ -933,7 +939,7 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
       deletionPendingClear(recordKey)
       return "done"
     }
-    const tokenR = await tokenForOwner(deletionOwner)
+    const tokenR = await tokenForOwner(deletionOwner, hostname)
     if (!tokenR.success) {
       const { attempts, nextRetryMs } = retryDeletion(recordKey)
       logEvent("credential", "deferred", {
@@ -1210,52 +1216,58 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
       })
       return "deferred"
     }
-    const tokenR = await tokenForOwner(project.owner)
-    if (!tokenR.success) {
-      const deferredRetryMs = retryDelay(attempts + 1)
-      logEvent("credential", "deferred", {
-        owner: project.owner,
-        project: project.name,
-        attempt: attempts,
-        nextRetryMs: deferredRetryMs,
-        reason:
-          tokenR.errorMessage === "Cloudflare credentials are invalid"
-            ? "owner-credential-invalid"
-            : "owner-credential-unavailable",
-      })
-      statusErrorUpsert({
-        owner: project.owner,
-        project: project.name,
-        operation: "reconcile",
-        errorMessage:
-          tokenR.errorMessage === "Cloudflare credentials are invalid"
-            ? "owner-credential-invalid"
-            : "owner-credential-unavailable",
-        attempts,
-        occurredAt: clock(),
-        nextRetryAt: clock() + deferredRetryMs,
-      })
-      return "deferred"
-    }
-    if (tokenR.data === undefined) {
-      const deferredRetryMs = retryDelay(attempts + 1)
-      logEvent("credential", "deferred", {
-        owner: project.owner,
-        project: project.name,
-        attempt: attempts,
-        nextRetryMs: deferredRetryMs,
-        reason: "owner-credential-missing",
-      })
-      statusErrorUpsert({
-        owner: project.owner,
-        project: project.name,
-        operation: "reconcile",
-        errorMessage: "owner-credential-missing",
-        attempts,
-        occurredAt: clock(),
-        nextRetryAt: clock() + deferredRetryMs,
-      })
-      return "deferred"
+    // Resolve every hostname's credential before touching Cloudflare: a project may span zones that
+    // different credentials cover, and any unavailable credential defers the whole project as before.
+    const tokens = new Map<string, string>()
+    for (const hostname of hostnames) {
+      const tokenR = await tokenForOwner(project.owner, hostname)
+      if (!tokenR.success) {
+        const deferredRetryMs = retryDelay(attempts + 1)
+        logEvent("credential", "deferred", {
+          owner: project.owner,
+          project: project.name,
+          attempt: attempts,
+          nextRetryMs: deferredRetryMs,
+          reason:
+            tokenR.errorMessage === "Cloudflare credentials are invalid"
+              ? "owner-credential-invalid"
+              : "owner-credential-unavailable",
+        })
+        statusErrorUpsert({
+          owner: project.owner,
+          project: project.name,
+          operation: "reconcile",
+          errorMessage:
+            tokenR.errorMessage === "Cloudflare credentials are invalid"
+              ? "owner-credential-invalid"
+              : "owner-credential-unavailable",
+          attempts,
+          occurredAt: clock(),
+          nextRetryAt: clock() + deferredRetryMs,
+        })
+        return "deferred"
+      }
+      if (tokenR.data === undefined) {
+        const deferredRetryMs = retryDelay(attempts + 1)
+        logEvent("credential", "deferred", {
+          owner: project.owner,
+          project: project.name,
+          attempt: attempts,
+          nextRetryMs: deferredRetryMs,
+          reason: "owner-credential-missing",
+        })
+        statusErrorUpsert({
+          owner: project.owner,
+          project: project.name,
+          operation: "reconcile",
+          errorMessage: "owner-credential-missing",
+          attempts,
+          occurredAt: clock(),
+          nextRetryAt: clock() + deferredRetryMs,
+        })
+        return "deferred"
+      }
+      tokens.set(hostname, tokenR.data)
     }
     let allOk = true
     for (const hostname of hostnames) {
@@ -1263,7 +1275,7 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
       let reconcileR: Awaited<ReturnType<typeof cloudflareDnsReconcile>>
       try {
         reconcileR = await cloudflareDnsReconcile({
-          token: tokenR.data,
+          token: tokens.get(hostname)!,
           hostname,
           address,
           timeoutMs: options.timeoutMs,

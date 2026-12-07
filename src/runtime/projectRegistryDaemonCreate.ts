@@ -36,6 +36,7 @@ import type { ProjectRegistryDaemonSocketRefresh } from "./ProjectRegistryDaemon
 import type { ProjectRegistryDaemonState } from "./ProjectRegistryDaemonState.js"
 import { projectRegistryCredentialOwnerAliasWrap } from "./projectRegistryCredentialOwnerAliasWrap.js"
 import { projectRegistryDaemonCloudflareCredentialsCreate } from "./projectRegistryDaemonCloudflareCredentialsCreate.js"
+import { projectRegistryDaemonCloudflareZoneCredentialsCreate } from "./projectRegistryDaemonCloudflareZoneCredentialsCreate.js"
 import { projectRegistryDaemonCloudflareCredentialsFilesystemDefault } from "./projectRegistryDaemonCloudflareCredentialsFilesystemDefault.js"
 import { projectRegistryDaemonCloudflareDnsCreate } from "./projectRegistryDaemonCloudflareDnsCreate.js"
 import { projectRegistryDaemonCloudflareDnsTrackingCreate } from "./projectRegistryDaemonCloudflareDnsTrackingCreate.js"
@@ -352,10 +353,24 @@ export function projectRegistryDaemonCreate(options: ProjectRegistryDaemonOption
     cloudflareCredentialsR.data.tokenResolve,
     config.credentialOwnerAliases,
   )
+  const cloudflareZoneCredentialsR = projectRegistryDaemonCloudflareZoneCredentialsCreate({
+    tokenResolve: cloudflareCredentialsR.data.tokenResolve,
+    aliases: config.credentialOwnerAliases,
+    candidates: [
+      ...config.mappedUsers,
+      ...Object.keys(config.credentialOwnerAliases),
+      ...Object.values(config.credentialOwnerAliases),
+    ],
+    timeoutMs: config.loadTimeoutMs,
+    ...(serverIpLoggerOption === undefined ? {} : { logger: serverIpLoggerOption }),
+    ...(cloudflareDnsFetchOption === undefined ? {} : { fetch: cloudflareDnsFetchOption }),
+  })
+  if (!cloudflareZoneCredentialsR.success) return cloudflareZoneCredentialsR
   const cloudflareDnsR = projectRegistryDaemonCloudflareDnsCreate({
     enabled: config.cloudflareDns.enabled,
     configuredOwners: config.mappedUsers,
     credentialResolve: cloudflareCredentialResolve,
+    hostnameCredentialResolve: cloudflareZoneCredentialsR.data.tokenResolve,
     timeoutMs: config.loadTimeoutMs,
     serverIpCurrent: serverIp.current,
     timer,

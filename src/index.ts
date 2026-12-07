@@ -235,6 +235,7 @@ export type { ProjectRegistryDaemonState } from "./runtime/ProjectRegistryDaemon
 export { projectRegistryDaemonCloudflareCredentialsCreate } from "./runtime/projectRegistryDaemonCloudflareCredentialsCreate.js"
 export { projectRegistryDaemonCloudflareCredentialsFilesystemDefault } from "./runtime/projectRegistryDaemonCloudflareCredentialsFilesystemDefault.js"
 export { projectRegistryDaemonCloudflareDnsCreate } from "./runtime/projectRegistryDaemonCloudflareDnsCreate.js"
+export { projectRegistryDaemonCloudflareZoneCredentialsCreate } from "./runtime/projectRegistryDaemonCloudflareZoneCredentialsCreate.js"
 export { projectRegistryDaemonCloudflareDnsTrackingCreate } from "./runtime/projectRegistryDaemonCloudflareDnsTrackingCreate.js"
 export { projectRegistryDaemonCloudflareDnsTrackingFilesystemDefault } from "./runtime/projectRegistryDaemonCloudflareDnsTrackingFilesystemDefault.js"
 export { projectRegistryDaemonConfigFromEnv } from "./runtime/projectRegistryDaemonConfigFromEnv.js"
