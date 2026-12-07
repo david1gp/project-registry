@@ -187,6 +187,12 @@ export async function caddyAdminLoad(
   const serializedR = caddyConfigSerialize(config)
   if (!serializedR.success) return serializedR
 
+  // An omitted admin URL with the global fetch would post to the live local Caddy
+  // admin (a test once sent an empty config to production). Require an explicit URL
+  // unless a fetch is injected.
+  if (normalizedOptions.adminUrl === undefined && normalizedOptions.fetch === undefined) {
+    return createResultError(op, "Caddy admin URL is required")
+  }
   const adminUrl = (normalizedOptions.adminUrl ?? "http://localhost:2019").replace(/\/+$/, "")
   const fetcher = normalizedOptions.fetch ?? globalThis.fetch
   if (typeof fetcher !== "function") return createResultError(op, "Caddy admin load fetch is invalid")

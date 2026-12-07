@@ -389,10 +389,16 @@ describe("caddyAdminLoad", () => {
     expect(request?.init.body).toBe('{"a":2,"z":1}')
   })
 
+  test("refuses to load without an admin URL or injected fetch instead of reaching a live admin", async () => {
+    const result = await caddyAdminLoad({}, {})
+
+    expect(result).toEqual({ success: false, op: "caddyAdminLoad", errorMessage: "Caddy admin URL is required" })
+  })
+
   test("includes Caddy's error body in load failures", async () => {
     const result = await caddyAdminLoad(
       {},
-      { fetch: async () => new Response("bad route", { status: 400 }) },
+      { adminUrl: "http://caddy.test", fetch: async () => new Response("bad route", { status: 400 }) },
     )
 
     expect(result).toEqual({ success: false, op: "caddyAdminLoad", errorMessage: "caddy admin load failed (status 400): bad route" })
