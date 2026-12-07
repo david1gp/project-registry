@@ -8,12 +8,24 @@ import { projectDomainNormalize } from "./projectDomainNormalize.js"
  */
 export const projectTailscaleZonePolicy: Readonly<Record<string, readonly string[]>> = {
   leo: ["wonder1.de"],
-  shared: ["wonder1.de"],
+  shared: ["david-siewert.com", "wonder1.de"],
   david: ["david-siewert.com", "wonder1.de"],
   musa: ["covux-design.de"],
   tim: ["wonder1.de"],
   mit: ["wonder1.de"],
   andres: ["wonder1.de"],
+}
+
+/**
+ * Zone-to-environment-variable bindings for private-Caddy DNS-01. The
+ * credential that solves a challenge is a property of the zone (one Cloudflare
+ * account per zone), never of the claiming owner: an owner may only name zones
+ * from the policy above, and each zone maps to the service EnvironmentFile
+ * variable that holds its token. A zone without a binding fails closed.
+ */
+export const projectTailscaleZoneTokenEnvVars: Readonly<Record<string, string>> = {
+  "wonder1.de": "CLOUDFLARE_API_TOKEN",
+  "david-siewert.com": "CLOUDFLARE_API_TOKEN_DAVID_ZONES",
 }
 
 /**

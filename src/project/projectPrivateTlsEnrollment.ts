@@ -137,7 +137,7 @@ export async function projectPrivateTlsEnrollmentPrepare(options: {
   hostnames: unknown
   resolvers?: unknown
   privateAddresses?: readonly unknown[]
-  credentialResolve: (owner: string) => PromiseResult<string | undefined>
+  credentialResolve: (owner: string, hostname: string) => PromiseResult<string | undefined>
   op?: string
 }): PromiseResult<{
   plan: ProjectPrivateTlsEnrollmentPlan

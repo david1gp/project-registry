@@ -5,25 +5,7 @@ import {
   projectPrivateTlsEnrollmentPlanCreate,
 } from "./projectPrivateTlsEnrollment.js"
 import { projectPrivateTlsTokenOwnerSelect } from "./projectPrivateTlsTokenSelect.js"
-
-/**
- * Static owner-to-environment-variable bindings for private-Caddy DNS-01.
- * Each variable is defined by the private Caddy service EnvironmentFile
- * (root-only, `~/ds`-managed); the rendered Caddy JSON references it as
- * `{env.VAR}` so the token value is resolved server-side at runtime and
- * never appears in registry output, logs, or API payloads.
- *
- * `leo` and its shared namespace use the default variable (it covers `wonder1.de`); `david`
- * uses the David-zones variable (it covers `david-siewert.com`).
- * `musa` is unbound until they join the tailnet: rendering
- * their enrollments fails closed, exactly like the "code change first"
- * rule for future zones in the owner-zone policy.
- */
-export const projectPrivateTlsTokenEnvVarsDefault: Readonly<Record<string, string>> = {
-  leo: "CLOUDFLARE_API_TOKEN",
-  shared: "CLOUDFLARE_API_TOKEN",
-  david: "CLOUDFLARE_API_TOKEN_DAVID_ZONES",
-}
+import { projectTailscaleZoneTokenEnvVars } from "./projectTailscaleZonePolicy.js"
 
 const tokenEnvVarPattern = /^[A-Z][A-Z0-9_]*$/
 
@@ -72,7 +54,7 @@ function claimsValidate(claims: unknown, op: string): Result<ProjectPrivateTlsAu
 }
 
 function tokenEnvVarsValidate(tokenEnvVars: unknown, op: string): Result<Readonly<Record<string, string>>> {
-  if (tokenEnvVars === undefined) return createResult(projectPrivateTlsTokenEnvVarsDefault)
+  if (tokenEnvVars === undefined) return createResult({})
   if (typeof tokenEnvVars !== "object" || tokenEnvVars === null || Array.isArray(tokenEnvVars)) {
     return createResultError(op, "private TLS token environment bindings are invalid")
   }
@@ -87,7 +69,8 @@ function tokenEnvVarsValidate(tokenEnvVars: unknown, op: string): Result<Readonl
 /**
  * Render the private-Caddy TLS enrollment set into an `apps.tls` section:
  * per-credential DNS-01 issuer policies (zones sharing one credential
- * share one policy) plus the `certificates.automate` loader that enrolls
+ * share one policy; the credential is chosen by zone, see
+ * `projectTailscaleZoneTokenEnvVars`) plus the `certificates.automate` loader that enrolls
  * certificates on the zero-route baseline, before any route exists.
  *
  * Mirrors the `~/ds` `leoBatchTlsPrepare` enrollment shape: exact-host
@@ -141,11 +124,12 @@ export function projectPrivateTlsAutomationRender(options: {
   for (const [hostname, owner] of enrolledOwner) {
     const selectionR = projectPrivateTlsTokenOwnerSelect(owner, hostname, op)
     if (!selectionR.success) return selectionR
-    const envVar = envVarsR.data[selectionR.data.owner]
+    // The zone decides the credential; an explicit owner override wins.
+    const envVar = envVarsR.data[selectionR.data.owner] ?? projectTailscaleZoneTokenEnvVars[selectionR.data.zone]
     if (envVar === undefined) {
       return createResultError(
         op,
-        `private TLS has no token environment binding for owner "${selectionR.data.owner}"; refusing to render enrollment for "${hostname}"`,
+        `private TLS has no token environment binding for zone "${selectionR.data.zone}" (owner "${selectionR.data.owner}"); refusing to render enrollment for "${hostname}"`,
       )
     }
     const subjects = subjectsByEnvVar.get(envVar) ?? []

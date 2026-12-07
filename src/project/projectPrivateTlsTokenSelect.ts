@@ -28,14 +28,14 @@ export function projectPrivateTlsTokenOwnerSelect(
 
 /**
  * Resolve the DNS-01 token for a private hostname through the caller's
- * credential resolver (the daemon passes its per-owner Cloudflare credential
- * resolver). Validates the zone claim first; resolves nothing for rejected
+ * credential resolver (the daemon passes its hostname-zone Cloudflare
+ * credential resolver, which falls back to the owner's credential). Validates the zone claim first; resolves nothing for rejected
  * claims. The token value is returned, never logged or printed.
  */
 export async function projectPrivateTlsTokenResolve(options: {
   owner: unknown
   hostname: unknown
-  credentialResolve: (owner: string) => PromiseResult<string | undefined>
+  credentialResolve: (owner: string, hostname: string) => PromiseResult<string | undefined>
   op?: string
 }): PromiseResult<ProjectPrivateTlsTokenSelection & { token: string | undefined }> {
   const op = options?.op ?? "projectPrivateTlsTokenResolve"
@@ -49,7 +49,7 @@ export async function projectPrivateTlsTokenResolve(options: {
   if (!selectionR.success) return selectionR
   let resolved: Awaited<ReturnType<typeof options.credentialResolve>>
   try {
-    resolved = await options.credentialResolve(selectionR.data.owner)
+    resolved = await options.credentialResolve(selectionR.data.owner, String(options.hostname).trim())
   } catch {
     return createResultError(op, "private TLS credentials could not be loaded")
   }

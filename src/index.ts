@@ -139,10 +139,7 @@ export type {
   ProjectPrivateTlsAutomationRender,
   ProjectPrivateTlsAutomationTls,
 } from "./project/projectPrivateTlsAutomation.js"
-export {
-  projectPrivateTlsAutomationRender,
-  projectPrivateTlsTokenEnvVarsDefault,
-} from "./project/projectPrivateTlsAutomation.js"
+export { projectPrivateTlsAutomationRender } from "./project/projectPrivateTlsAutomation.js"
 export type {
   ProjectPrivateTlsEnrollmentHost,
   ProjectPrivateTlsEnrollmentKind,

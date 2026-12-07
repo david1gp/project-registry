@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import {
-  projectPrivateTlsAutomationRender,
-  projectPrivateTlsTokenEnvVarsDefault,
-} from "./projectPrivateTlsAutomation.js"
+import { projectPrivateTlsAutomationRender } from "./projectPrivateTlsAutomation.js"
 
 describe("projectPrivateTlsAutomationRender", () => {
   test("keeps multi-level shared hostnames on the wonder1 credential after an owner move", () => {
@@ -14,6 +11,27 @@ describe("projectPrivateTlsAutomationRender", () => {
     if (!previous.success || !moved.success) return
     expect(moved.data.enrolled).toEqual([hostname])
     expect(moved.data.tls).toEqual(previous.data.tls)
+  })
+
+  test("picks the DNS-01 credential by zone, not by owner", () => {
+    const credentialOf = (owner: string, hostname: string) => {
+      const rendered = projectPrivateTlsAutomationRender({ claims: [{ owner, hostnames: [hostname] }] })
+      expect(rendered.success).toBe(true)
+      return rendered.success ? JSON.stringify(rendered.data.tls.automation.policies) : ""
+    }
+    for (const owner of ["shared", "david"]) {
+      expect(credentialOf(owner, "api.preview.david-siewert.com")).toContain("{env.CLOUDFLARE_API_TOKEN_DAVID_ZONES}")
+      expect(credentialOf(owner, "api.preview.wonder1.de")).toContain("{env.CLOUDFLARE_API_TOKEN}")
+    }
+  })
+
+  test("keeps shared and david enrollments of one zone identical so an owner move changes nothing", () => {
+    const hostname = "api.preview.david-siewert.com"
+    const before = projectPrivateTlsAutomationRender({ claims: [{ owner: "david", hostnames: [hostname] }] })
+    const after = projectPrivateTlsAutomationRender({ claims: [{ owner: "shared", hostnames: [hostname] }] })
+    expect(before.success && after.success).toBe(true)
+    if (!before.success || !after.success) return
+    expect(after.data.tls).toEqual(before.data.tls)
   })
 
   test("renders per-zone DNS-01 policies plus the automate loader for multi-level names", () => {
@@ -162,6 +180,7 @@ describe("projectPrivateTlsAutomationRender", () => {
     })
     expect(rendered.success).toBe(false)
     if (rendered.success) return
+    expect(rendered.errorMessage).toContain('zone "covux-design.de"')
     expect(rendered.errorMessage).toContain('owner "musa"')
   })
 
@@ -197,13 +216,10 @@ describe("projectPrivateTlsAutomationRender", () => {
     expect(duplicateSameOwner.data.enrolled).toEqual(["api.preview.wonder1.de"])
   })
 
-  test("renders nothing for empty claims and exposes the default bindings", () => {
+  test("renders nothing for empty claims", () => {
     const rendered = projectPrivateTlsAutomationRender({ claims: [] })
     expect(rendered.success).toBe(true)
     if (!rendered.success) return
     expect(rendered.data.tls).toEqual({ automation: { policies: [] }, certificates: { automate: [] } })
-    expect(projectPrivateTlsTokenEnvVarsDefault.leo).toBe("CLOUDFLARE_API_TOKEN")
-    expect(projectPrivateTlsTokenEnvVarsDefault.david).toBe("CLOUDFLARE_API_TOKEN_DAVID_ZONES")
-    expect(projectPrivateTlsTokenEnvVarsDefault.musa).toBeUndefined()
   })
 })

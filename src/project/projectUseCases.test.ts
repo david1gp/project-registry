@@ -186,26 +186,30 @@ function useCaseOptions(repository: RepositoryFake, access: ProjectAccess, portR
 }
 
 describe("project move", () => {
-  test.each(["shared", "david"])(
-    "legacy private apex claims only move within the same zone authority (%s)",
-    async (toOwner) => {
-      const source = project("leo", "services", 3000)
+  test.each([
+    ["david", "shared", true],
+    ["leo", "shared", false],
+    ["leo", "david", false],
+  ] as const)(
+    "legacy private apex claims only move within the same zone authority (%s -> %s)",
+    async (fromOwner, toOwner, moves) => {
+      const source = project(fromOwner, "services", 3000)
       source.caddy!.domains = ["wonder1.de", "projects.wonder1.de"]
       source.caddy!.networkVisibility = "private"
       const repository = repositoryCreate([source])
       const access = accessCreate(
-        { subject: null, username: "leo", role: "own" },
-        { leo: "own", [toOwner]: "shared-member" },
+        { subject: null, username: fromOwner, role: "own" },
+        { [fromOwner]: "own", [toOwner]: "shared-member" },
       )
       const result = await projectMove(
         useCaseOptions(repository, access),
-        { owner: "leo", name: "services" },
+        { owner: fromOwner, name: "services" },
         toOwner,
         undefined,
         { expectedRevision: currentRevision },
       )
-      expect(result.success).toBe(toOwner === "shared")
-      expect(repository.calls.transact).toHaveLength(toOwner === "shared" ? 1 : 0)
+      expect(result.success).toBe(moves)
+      expect(repository.calls.transact).toHaveLength(moves ? 1 : 0)
     },
   )
 

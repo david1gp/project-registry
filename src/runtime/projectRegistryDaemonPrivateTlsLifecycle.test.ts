@@ -106,6 +106,33 @@ describe("projectRegistryDaemonPrivateTls lifecycle", () => {
     await queueR.data.shutdown()
   })
 
+  test("resolves the credential per hostname zone and enrolls each zone separately for shared", async () => {
+    const timer = timerCreate()
+    const asked: string[] = []
+    const projects = [project("app", ["api.preview.david-siewert.com", "api.preview.wonder1.de"], "shared")]
+    const queueR = projectRegistryDaemonPrivateTlsCreate({
+      enabled: true,
+      // Only the david-siewert.com credential exists; the wonder1.de zone has none.
+      credentialResolve: async (owner, hostname) => {
+        asked.push(`${owner}:${hostname}`)
+        return createResult(hostname.endsWith(".david-siewert.com") ? "david-zones-token" : undefined)
+      },
+      repositoryProjectsCurrent: async () => createResult(projects),
+      timer: timer.timer,
+    })
+    if (!queueR.success) throw new Error("setup failed")
+    expect(queueR.data.start().success).toBe(true)
+    queueR.data.projectCreateAfterPersistence(projects[0]!)
+    await settle()
+
+    const status = queueR.data.status()
+    expect(status.errors.filter((entry) => entry.operation === "claim")).toEqual([])
+    expect(status.enrolled).toEqual(["api.preview.david-siewert.com"])
+    expect(asked).toContain("shared:api.preview.david-siewert.com")
+    expect(asked).toContain("shared:api.preview.wonder1.de")
+    await queueR.data.shutdown()
+  })
+
   test("missing claiming-owner token defers with retry and recovers without touching other owners", async () => {
     let now = 2_000_000
     const timer = timerCreate()

@@ -489,7 +489,7 @@ export function projectRegistryDaemonCreate(options: ProjectRegistryDaemonOption
     ...(config.privateDns.nodeAddress === undefined
       ? {}
       : { privateListenerAddresses: [config.privateDns.nodeAddress] }),
-    credentialResolve: cloudflareCredentialResolve,
+    credentialResolve: cloudflareZoneCredentialsR.data.tokenResolve,
     ...(privateTlsProbe === undefined ? {} : { trustedProbe: privateTlsProbe }),
     ...(privateTlsGateStateOption === undefined ? {} : { gateState: privateTlsGateStateOption }),
     repositoryProjectsCurrent: async () => {

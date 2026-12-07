@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test"
-import { projectTailscaleZoneClaimValidate, projectTailscaleZonePolicy } from "./projectTailscaleZonePolicy.js"
+import {
+  projectTailscaleZoneClaimValidate,
+  projectTailscaleZonePolicy,
+  projectTailscaleZoneTokenEnvVars,
+} from "./projectTailscaleZonePolicy.js"
 
 describe("projectTailscaleZonePolicy", () => {
   test("pins explicitly allowed zones per owner", () => {
     expect(projectTailscaleZonePolicy).toEqual({
       leo: ["wonder1.de"],
-      shared: ["wonder1.de"],
+      shared: ["david-siewert.com", "wonder1.de"],
       david: ["david-siewert.com", "wonder1.de"],
       musa: ["covux-design.de"],
       tim: ["wonder1.de"],
@@ -15,7 +19,27 @@ describe("projectTailscaleZonePolicy", () => {
   })
 })
 
+describe("projectTailscaleZoneTokenEnvVars", () => {
+  test("binds a DNS-01 credential to every zone an owner can claim except unbound ones", () => {
+    const claimable = new Set(Object.values(projectTailscaleZonePolicy).flat())
+    for (const zone of claimable) {
+      if (zone === "covux-design.de") continue
+      expect(projectTailscaleZoneTokenEnvVars[zone]).toBeDefined()
+    }
+  })
+})
+
 describe("projectTailscaleZoneClaimValidate", () => {
+  test("lets shared claim exact hosts in david-siewert.com but not its apex or wildcards", () => {
+    expect(projectTailscaleZoneClaimValidate("shared", "authworks.david-siewert.com")).toMatchObject({
+      success: true,
+      data: "david-siewert.com",
+    })
+    expect(projectTailscaleZoneClaimValidate("shared", "david-siewert.com").success).toBe(false)
+    expect(projectTailscaleZoneClaimValidate("shared", "*.david-siewert.com").success).toBe(false)
+    expect(projectTailscaleZoneClaimValidate("shared", "app.covux-design.de").success).toBe(false)
+  })
+
   test("allows david exact hosts in both zones without granting apex, wildcard, or foreign claims", () => {
     for (const [hostname, zone] of [
       ["coding-configurator.wonder1.de", "wonder1.de"],

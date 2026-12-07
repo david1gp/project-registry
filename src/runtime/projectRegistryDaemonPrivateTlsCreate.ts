@@ -93,7 +93,7 @@ export function projectRegistryDaemonPrivateTlsCreate(options: {
   grandfatheredHostnames?: readonly string[]
   challengeResolvers?: readonly string[]
   privateListenerAddresses?: readonly string[]
-  credentialResolve?: (owner: string) => PromiseResult<string | undefined>
+  credentialResolve?: (owner: string, hostname: string) => PromiseResult<string | undefined>
   trustedProbe?: (hostname: string) => PromiseResult<"trusted">
   gateState?: { update(snapshot: ProjectPrivateTlsGateSnapshot): void }
   repositoryProjectsCurrent?: () => PromiseResult<readonly Project[]>
@@ -433,7 +433,10 @@ export function projectRegistryDaemonPrivateTlsCreate(options: {
       }
       ownerRetries.delete(entry.owner)
       statusErrorsClear((value) => value.owner === entry.owner && value.operation === "tls-token")
-      const ownerHosts = [...desiredEnroll].filter(([, candidate]) => candidate.owner === entry.owner)
+      // A token proves its own zone only: other zones of the owner resolve separately.
+      const ownerHosts = [...desiredEnroll].filter(
+        ([, candidate]) => candidate.owner === entry.owner && candidate.zone === entry.zone,
+      )
       for (const [enrollHostname, enrollEntry] of ownerHosts) {
         if (!enrolled.has(enrollHostname)) {
           enrolled.set(enrollHostname, enrollEntry)

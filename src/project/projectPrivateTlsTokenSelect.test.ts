@@ -49,6 +49,22 @@ describe("projectPrivateTlsTokenResolve", () => {
     expect(asked).toEqual(["david"])
   })
 
+  test("hands the hostname to the resolver so shared can use the zone's credential", async () => {
+    const asked: string[][] = []
+    const result = await projectPrivateTlsTokenResolve({
+      owner: "shared",
+      hostname: "Authworks.David-Siewert.com",
+      credentialResolve: async (owner, hostname) => {
+        asked.push([owner, hostname])
+        return createResult("zone-token")
+      },
+    })
+    expect(result.success).toBe(true)
+    if (!result.success) return
+    expect(result.data).toEqual({ owner: "shared", zone: "david-siewert.com", token: "zone-token" })
+    expect(asked).toEqual([["shared", "Authworks.David-Siewert.com"]])
+  })
+
   test("resolves nothing for rejected claims", async () => {
     let calls = 0
     const result = await projectPrivateTlsTokenResolve({
