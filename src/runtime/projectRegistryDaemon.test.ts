@@ -731,7 +731,7 @@ describe("projectRegistryDaemonCreate", () => {
       },
       caddyFetch: async (_url, init) => {
         // The route-drop guard reads GET /config/ before a periodic first load; only POST /load counts.
-        if (init.method === "GET") return new Response("", { status: 404 })
+        if (init.method === "GET") return Response.json(null)
         loads += 1
         return new Response("", { status: 200 })
       },

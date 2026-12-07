@@ -156,6 +156,7 @@ test("daemon preserves 78 baseline routes and TLS tags, certificates cover the m
         return createResult({ exitCode: 0, stdout: "", stderr: "" })
       },
       caddyFetch: async (_url, init) => {
+        if (init.method === "GET") return Response.json(null)
         loaded.push(JSON.parse(init.body as string))
         return new Response("", { status: 200 })
       },
@@ -251,6 +252,7 @@ test("base-only root mode does not enable mkcert or hosts and preserves imported
       timer: { wait: async () => undefined, setInterval: () => 1, clearInterval: () => undefined },
       caddyProcessRunner: async () => createResult({ exitCode: 0, stdout: "", stderr: "" }),
       caddyFetch: async (_url, init) => {
+        if (init.method === "GET") return Response.json(null)
         loaded.push(JSON.parse(init.body as string))
         return new Response("", { status: 200 })
       },

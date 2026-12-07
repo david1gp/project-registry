@@ -1009,7 +1009,7 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
   }
 
   // The live config is read only when this target has no acknowledged load yet (fresh daemon).
-  // An unreadable live config is not guarded: the load itself would then be the only judge.
+  // An unreadable live config is refused, not allowed: an unknown previous count cannot prove the drop is safe.
   async function routeDropRefusalResolve(
     target: (typeof targets)[number],
     routeCount: number,
@@ -1022,7 +1022,9 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
         timeoutMs: applicationOptions.loadTimeoutMs,
         timer,
       })
-      if (!liveR.success) return undefined
+      if (!liveR.success) {
+        return `Caddy route-drop guard refused: live config is unreadable (${liveR.errorMessage}); run "project-registry regenerate --force" to apply anyway`
+      }
       previous = caddyConfigRouteCount(liveR.data)
     }
     return caddyRouteDropRefusal(previous, routeCount)

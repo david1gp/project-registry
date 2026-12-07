@@ -54,6 +54,7 @@ function dependencies(initial: Project[] = []) {
         return createResult({ exitCode: 0, stdout: "", stderr: "" })
       },
       caddyFetch: async (url: string, init: RequestInit) => {
+        if (init.method === "GET") return Response.json(null)
         loaded.push({ url, config: JSON.parse(init.body as string) })
         return new Response("", { status: 200 })
       },

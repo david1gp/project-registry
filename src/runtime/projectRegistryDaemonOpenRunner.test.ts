@@ -60,6 +60,8 @@ function daemonDependencies() {
 const caddyAdminRequests: string[] = []
 const noLiveCaddyFetch = async (url: string) => {
   caddyAdminRequests.push(url)
+  // An empty live config: the route-drop guard reads GET /config/ before a fresh first load.
+  if (url.endsWith("/config/")) return Response.json(null)
   return new Response("", { status: 200 })
 }
 

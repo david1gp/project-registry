@@ -7,8 +7,8 @@ const defaultTimeoutMs = 30_000
 
 /**
  * Reads the live config with `GET <adminUrl>/config/` through the injected fetch only.
- * It only ever uses an injected fetch (the same rule as caddyAdminLoad), so it never reaches the global fetch.
- * The default admin URL matches caddyAdminLoad's.
+ * Uses the same fetcher rules as caddyAdminLoad: the injected fetch, or the global fetch only for an explicit admin URL.
+ * Without either it has nothing to read and never reaches a live admin.
  */
 export async function caddyAdminConfigRead(options: {
   adminUrl: string | undefined
@@ -17,7 +17,10 @@ export async function caddyAdminConfigRead(options: {
   timer?: CaddyTimer
 }): PromiseResult<unknown> {
   const op = "caddyAdminConfigRead"
-  if (options.fetch === undefined) return createResultError(op, "Caddy admin config read requires an injected fetch")
+  if (options.fetch === undefined && options.adminUrl === undefined) {
+    return createResultError(op, "Caddy admin config read requires an admin URL or injected fetch")
+  }
+  const fetcher = options.fetch ?? globalThis.fetch
   const adminUrl = (options.adminUrl ?? "http://localhost:2019").replace(/\/+$/, "")
   const url = `${adminUrl}/config/`
   const controller = new AbortController()
@@ -34,7 +37,7 @@ export async function caddyAdminConfigRead(options: {
   })
   try {
     const outcome = await Promise.race([
-      Promise.resolve().then(() => options.fetch!(url, { method: "GET", signal: controller.signal })),
+      Promise.resolve().then(() => fetcher(url, { method: "GET", signal: controller.signal })),
       timedOut,
     ])
     if (outcome === "timeout") return createResultError(op, "Caddy admin config read timed out")

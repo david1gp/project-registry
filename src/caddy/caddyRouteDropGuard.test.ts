@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { createResult } from "#result"
 import { caddyConfigGenerateFixtures } from "../../test/fixtures/caddyConfigGenerateFixtures.js"
 import type { Project } from "../project/Project.js"
+import { caddyAdminConfigRead } from "./caddyAdminConfigRead.js"
 import { caddyApplicationCreate } from "./caddyApplicationCreate.js"
 import {
   caddyConfigRouteCount,
@@ -98,6 +99,34 @@ describe("caddyConfigRouteCount", () => {
   })
 })
 
+describe("caddyAdminConfigRead", () => {
+  test("refuses to read without an admin URL or injected fetch instead of reaching the global fetch", async () => {
+    const result = await caddyAdminConfigRead({ adminUrl: undefined, fetch: undefined })
+    expect(result).toEqual({
+      success: false,
+      op: "caddyAdminConfigRead",
+      errorMessage: "Caddy admin config read requires an admin URL or injected fetch",
+    })
+  })
+
+  test("uses the global fetch only for an explicit admin URL, as production loads do", async () => {
+    const original = globalThis.fetch
+    const requested: string[] = []
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      requested.push(String(input))
+      return Response.json({ apps: { http: { servers: { srv0: { routes: [{}, {}, {}] } } } } })
+    }) as typeof fetch
+    try {
+      const result = await caddyAdminConfigRead({ adminUrl: "http://caddy.test:2019/", fetch: undefined })
+      expect(result.success).toBe(true)
+      if (result.success) expect(caddyConfigRouteCount(result.data)).toBe(3)
+      expect(requested).toEqual(["http://caddy.test:2019/config/"])
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+})
+
 describe("caddyRouteDropRefusal", () => {
   test("refuses a sharp drop from a non-trivial previous count", () => {
     expect(caddyRouteDropRefusal(10, 4)).toContain("route-drop guard refused")
@@ -180,13 +209,26 @@ describe("caddyApplication route-drop guard", () => {
     expect(admin.loads.length).toBe(1)
   })
 
-  test("allows the first load when the live config cannot be read", async () => {
+  test("refuses a fresh load while the live config cannot be read, and regenerate --force still applies", async () => {
     const admin = caddyAdminFake({ readStatus: 503 })
     const fixture = applicationFixture(sites(4), admin)
 
-    expect((await fixture.application.startup()).success).toBe(true)
+    const startupR = await fixture.application.startup()
 
+    expect(startupR).toEqual({ success: true, data: expect.objectContaining({ applied: false }) })
+    expect(fixture.application.status().error).toContain("live config is unreadable")
     expect(admin.reads()).toBe(1)
+    expect(admin.loads.length).toBe(0)
+
+    expect((await fixture.application.regenerate({ allowRouteDrop: true })).success).toBe(true)
+    expect(admin.loads.length).toBe(1)
+  })
+
+  test("an empty live config (null) is a readable previous count of zero and applies normally", async () => {
+    const admin = caddyAdminFake()
+    const fixture = applicationFixture(sites(4), admin)
+
+    expect((await fixture.application.startup()).success).toBe(true)
     expect(admin.loads.length).toBe(1)
   })
 

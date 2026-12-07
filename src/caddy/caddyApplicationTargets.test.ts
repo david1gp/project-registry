@@ -64,8 +64,7 @@ function options(overrides: Partial<CaddyApplicationOptions> = {}): CaddyApplica
     processRunner: async () => createResult({ exitCode: 0, stdout: "", stderr: "" }),
     ...overrides,
     // The route-drop guard reads GET /config/ before a fresh target's first load; fakes here count loads only.
-    fetch: (url, init) =>
-      init.method === "GET" ? Promise.resolve(new Response("", { status: 404 })) : loadFetch(url, init),
+    fetch: (url, init) => (init.method === "GET" ? Promise.resolve(Response.json(null)) : loadFetch(url, init)),
   }
 }
 

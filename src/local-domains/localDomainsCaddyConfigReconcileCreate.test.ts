@@ -48,6 +48,7 @@ async function harnessCreate() {
       return createResult({ exitCode: 0, stdout: "", stderr: "" })
     },
     fetch: async (_url: string | URL | Request, init: RequestInit) => {
+      if (init.method === "GET") return Response.json(null)
       loaded.push(JSON.parse(init.body as string) as CaddyConfig)
       return new Response("", { status: 200 })
     },
@@ -191,6 +192,7 @@ test("without an opt-in reconciler ordinary Caddy application has no TLS file co
     },
     processRunner: async () => createResult({ exitCode: 0, stdout: "", stderr: "" }),
     fetch: async (_url: string | URL | Request, init: RequestInit) => {
+      if (init.method === "GET") return Response.json(null)
       loaded.push(JSON.parse(init.body as string))
       return new Response("", { status: 200 })
     },
