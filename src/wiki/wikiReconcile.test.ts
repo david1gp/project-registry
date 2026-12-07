@@ -60,7 +60,7 @@ describe("wikiReconcile", () => {
       await rm(root, { recursive: true, force: true })
     }
   })
-  test("skips projects owned by someone other than leo without creating files", async () => {
+  test("ignores projects of out-of-scope owners without creating files, counting or logging", async () => {
     const root = await tempRoot()
     try {
       const capture = loggerCapture()
@@ -71,8 +71,10 @@ describe("wikiReconcile", () => {
       })
       expect(result.success).toBe(true)
       if (!result.success) return
-      expect(result.data.skipped).toBe(1)
+      expect(result.data.skipped).toBe(0)
+      expect(result.data.processed).toBe(0)
       expect(result.data.created).toBe(0)
+      expect(capture.messages).toEqual([])
       await expect(readFile(join(root, "Projekte", "Externe", "site", "site.md"), "utf8")).rejects.toThrow()
     } finally {
       await rm(root, { recursive: true, force: true })

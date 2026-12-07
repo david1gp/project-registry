@@ -308,6 +308,64 @@ describe("projectRegistryWikiSyncCreate", () => {
     await syncR.data.shutdown()
   })
 
+  test("logs a standing wiki warning once, and again only after it cleared", async () => {
+    const warnings = [
+      ["wiki: skipping shared/crm: ambiguous match"],
+      ["wiki: skipping shared/crm: ambiguous match"],
+      [],
+      ["wiki: skipping shared/crm: ambiguous match"],
+    ]
+    let cycle = 0
+    const messages: string[] = []
+    const syncR = projectRegistryWikiSyncCreate({
+      wikiRoot: "/home/leo/wiki",
+      repositoryProjectsCurrent: async () => createResult([leoProject("alpha")]),
+      reconcile: async (input) => {
+        for (const message of warnings[cycle++] ?? []) input.logger?.warn?.(message)
+        input.logger?.info?.("wiki: synced shared/alpha -> /home/leo/wiki/alpha.md")
+        return createResult({ processed: 1, created: 0, updated: 0, unchanged: 1, skipped: 0, skippedMessages: [] })
+      },
+      logger: (message) => messages.push(message),
+    })
+    expect(syncR.success).toBe(true)
+    if (!syncR.success) return
+    await syncR.data.startup()
+    for (let index = 0; index < 3; index += 1) {
+      syncR.data.schedule()
+      await sleep(20)
+    }
+    await syncR.data.shutdown()
+    expect(cycle).toBe(4)
+    expect(messages.filter((message) => message.includes("ambiguous match"))).toHaveLength(2)
+    expect(messages.filter((message) => message.includes("synced shared/alpha"))).toHaveLength(4)
+  })
+
+  test("keeps logging a warning after a failed cycle without losing dedupe state", async () => {
+    let cycle = 0
+    const messages: string[] = []
+    const syncR = projectRegistryWikiSyncCreate({
+      wikiRoot: "/home/leo/wiki",
+      repositoryProjectsCurrent: async () => createResult([leoProject("alpha")]),
+      reconcile: async (input) => {
+        cycle += 1
+        input.logger?.warn?.("wiki: skipping shared/crm: ambiguous match")
+        if (cycle === 2) return createResultError("wikiReconcile", "wiki root is unavailable")
+        return createResult({ processed: 1, created: 0, updated: 0, unchanged: 0, skipped: 1, skippedMessages: [] })
+      },
+      logger: (message) => messages.push(message),
+    })
+    expect(syncR.success).toBe(true)
+    if (!syncR.success) return
+    await syncR.data.startup()
+    for (let index = 0; index < 2; index += 1) {
+      syncR.data.schedule()
+      await sleep(20)
+    }
+    await syncR.data.shutdown()
+    expect(messages.filter((message) => message.includes("ambiguous match"))).toHaveLength(1)
+    expect(messages.some((message) => message.includes("outcome=failure"))).toBe(true)
+  })
+
   test("coalesces burst schedules into one serialized run with the latest snapshot", async () => {
     const spy = reconcileSpy({ delayMs: 20 })
     let projects: unknown[] = [leoProject("one")]

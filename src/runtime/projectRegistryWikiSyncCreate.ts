@@ -59,10 +59,24 @@ export function projectRegistryWikiSyncCreate(options: {
     }
   }
 
-  function reconcileLogger(): { info(message: string): void; warn(message: string): void } {
+  // Warnings describe standing conditions (ambiguous folders, name collisions)
+  // that repeat on every cycle until someone fixes the data. Log each one when
+  // it appears and again only after it has gone away and returned.
+  let warnedPrevious = new Set<string>()
+
+  function reconcileLogger(): { logger: { info(message: string): void; warn(message: string): void }; finish(): void } {
+    const warnedCurrent = new Set<string>()
     return {
-      info: (message) => log(message),
-      warn: (message) => log(message),
+      logger: {
+        info: (message) => log(message),
+        warn: (message) => {
+          warnedCurrent.add(message)
+          if (!warnedPrevious.has(message)) log(message)
+        },
+      },
+      finish: () => {
+        warnedPrevious = warnedCurrent
+      },
     }
   }
 
@@ -83,13 +97,15 @@ export function projectRegistryWikiSyncCreate(options: {
       // The writer includes shared in Leo's wiki and skips ambiguous matches; the
       // latest persisted snapshot is always read here so concurrent
       // mutations cannot reconcile stale project metadata.
+      const warnings = reconcileLogger()
       const result = await reconcile({
         root: wikiRoot,
         owner: "leo",
         owners: ["leo", "shared"],
         snapshot: { projects: snapshot.data },
-        logger: reconcileLogger(),
+        logger: warnings.logger,
       })
+      if (result.success) warnings.finish()
       if (!result.success) log(`wiki sync outcome=failure reason=${result.errorMessage}`)
       else if (result.data.created > 0 || result.data.updated > 0) {
         log(`wiki sync outcome=success created=${result.data.created} updated=${result.data.updated}`)

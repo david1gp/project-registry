@@ -356,10 +356,9 @@ export async function wikiReconcile(input: WikiReconcileInput): Promise<Result<W
       skip(`skipping invalid canonical project: ${a.summarize(parsed.issues)}`)
       continue
     }
-    if (!(input.owners ?? [owner]).includes(parsed.output.owner)) {
-      skip(`skipping project ${parsed.output.owner}/${parsed.output.name}: owner is not ${owner}`)
-      continue
-    }
+    // Projects of other owners are out of wiki scope by design, not a problem:
+    // ignore them silently instead of counting or logging a skip per cycle.
+    if (!(input.owners ?? [owner]).includes(parsed.output.owner)) continue
     projects.push(parsed.output)
   }
 
