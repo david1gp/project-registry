@@ -3,10 +3,10 @@ import { type SharedRootsPolicyEntry, sharedRootsPolicy } from "./sharedRootsPol
 
 test("shared roots policy closes /servers to non-members via stripOther", () => {
   expect([...sharedRootsPolicy]).toEqual([
-    { root: "/projects", group: "projects" },
-    { root: "/servers", group: "servers", stripOther: true },
+    { root: "/projects", group: "projects", sharedOwner: true },
+    { root: "/servers", group: "servers", stripOther: true, sharedOwner: true },
     { root: "/opensource", group: "projects" },
-    { root: "/adaptive", group: "projects" },
+    { root: "/adaptive", group: "projects", sharedOwner: true },
   ])
   const entries: readonly SharedRootsPolicyEntry[] = sharedRootsPolicy
   for (const entry of entries) {

@@ -665,10 +665,15 @@ describe("project static ACL repair API", () => {
     expect(calls).toEqual([root, docsRoot])
   })
 
-  test("allows a shared project docs root under /projects but rejects it for private owners", async () => {
-    for (const owner of ["shared", "david"]) {
+  test("allows a shared project docs root under every shared root but rejects it for private owners", async () => {
+    for (const [owner, docsRoot] of [
+      ["shared", "/projects/example/docs"],
+      ["shared", "/servers/example/docs"],
+      ["shared", "/adaptive/example/docs"],
+      ["david", "/projects/example/docs"],
+      ["david", "/servers/example/docs"],
+    ] as const) {
       const repository = repositoryCreate()
-      const docsRoot = "/projects/example/docs"
       const projectR = projectMigrate({
         schemaVersion: 2,
         owner,

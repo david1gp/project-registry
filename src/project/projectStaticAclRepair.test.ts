@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { constants } from "node:fs"
-import { projectStaticAclRepair, type ProjectStaticAclRepairAdapter } from "./projectStaticAclRepair.js"
+import { type ProjectStaticAclRepairAdapter, projectStaticAclRepair } from "./projectStaticAclRepair.js"
 
 type Node = {
   kind: "directory" | "file" | "symlink"
@@ -138,6 +138,18 @@ describe("projectStaticAclRepair", () => {
       expect((await projectStaticAclRepair("shared", root, f.adapter)).success).toBe(false)
     }
     expect((await projectStaticAclRepair("ada", "/projects/site", f.adapter)).success).toBe(false)
+  })
+  test("shared owner repairs /servers and /adaptive roots but not /opensource or the roots themselves", async () => {
+    for (const root of ["/servers", "/adaptive", "/opensource"]) {
+      const f = fixture()
+      const template = f.nodes.get("/home/ada/projects/site/dist")!
+      f.nodes.set(root, { ...template, ino: 1001, children: ["site"], acl: new Map(template.acl) })
+      f.nodes.set(`${root}/site`, { ...template, ino: 1002, children: [], acl: new Map(template.acl) })
+      const result = await projectStaticAclRepair("shared", `${root}/site`, f.adapter)
+      expect(result.success).toBe(root !== "/opensource")
+      expect((await projectStaticAclRepair("shared", root, f.adapter)).success).toBe(false)
+      expect((await projectStaticAclRepair("ada", `${root}/site`, f.adapter)).success).toBe(false)
+    }
   })
   test("root Caddy identity succeeds without inspecting paths or invoking ACL tools", async () => {
     const f = fixture()

@@ -22,8 +22,8 @@ import type { DevLeaseTracking } from "../dev/DevLeaseTracking.js"
 import type { DevProcessRunner } from "../dev/DevProcessRunner.js"
 import type { DevProjectFilesystem } from "../dev/DevProjectFilesystem.js"
 import type { DevRoot } from "../dev/DevRoot.js"
-import { devLeaseDownUseCase } from "../dev/devLeaseDownUseCase.js"
 import { devLeaseDirectoriesResolve } from "../dev/devLeaseDirectoriesResolve.js"
+import { devLeaseDownUseCase } from "../dev/devLeaseDownUseCase.js"
 import type { DevLeaseRecord } from "../dev/devLeaseRecordSchema.js"
 import { devLeaseUpUseCase } from "../dev/devLeaseUpUseCase.js"
 import type { ProjectDocsPublicationStore } from "../docs/ProjectDocsPublicationStore.js"
@@ -34,6 +34,7 @@ import {
   managedServiceLogsDefaultLines,
   managedServiceLogsMaximumLines,
 } from "../managed-service/managedServiceLogsArgs.js"
+import { sharedOwnerRootResolve } from "../perms/sharedOwnerRootResolve.js"
 import type { Project } from "../project/Project.js"
 import type { ProjectMutationOptions } from "../project/ProjectMutationOptions.js"
 import type { ProjectOrganizationRequest } from "../project/ProjectOrganizationRequest.js"
@@ -1875,7 +1876,7 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
           caddy.docsPath.includes("\0") ||
           parts.some((part) => !part || part === "." || part === "..") ||
           !(
-            (owner === "shared" && parts[0] === "projects" && parts.length > 1) ||
+            (owner === "shared" && sharedOwnerRootResolve(caddy.docsPath) !== undefined) ||
             (parts[0] === "home" &&
               parts[1] === owner &&
               ((parts[2] === "projects" && parts.length > 3) || (parts[2] === "wiki" && parts.length >= 3)))

@@ -1,8 +1,9 @@
 import { constants, type Stats } from "node:fs"
-import { open, readFile, readdir } from "node:fs/promises"
+import { open, readdir, readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { createResult, createResultError, type PromiseResult } from "#result"
 import { caddyProcessRun } from "../caddy/caddyProcessRun.js"
+import { sharedOwnerRootResolve } from "../perms/sharedOwnerRootResolve.js"
 
 type Entry = { path: string; descriptor: string; directory: boolean; executable: boolean; stat: Stats; mountId: number }
 type Handle = { fd: number; stat: () => Promise<Stats>; close: () => Promise<void> }
@@ -132,7 +133,7 @@ function rootParts(owner: string, root: string): string[] {
     throw new Error("invalid static root")
   const parts = root.slice(1).split("/")
   if (parts.some((part) => part === "." || part === ".." || !part)) throw new Error("invalid static root")
-  if (owner === "shared" && parts[0] === "projects" && parts.length > 1) return parts
+  if (owner === "shared" && sharedOwnerRootResolve(root)) return parts
   if (parts[0] !== "home" || parts[1] !== owner) throw new Error("root does not belong to owner")
   if (parts[2] === "projects" && parts.length > 3) return parts
   if (parts[2] === "wiki" && parts.length >= 3) return parts
