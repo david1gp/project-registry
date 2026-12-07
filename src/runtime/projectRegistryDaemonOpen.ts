@@ -222,7 +222,11 @@ export async function projectRegistryDaemonOpen(
           loadTimeoutMs: config.loadTimeoutMs,
           // Local reconciliation can introduce new versioned TLS paths at startup.
           // Never assume those generated files are already loaded by Caddy.
-          initializeFromGeneratedConfig: false,
+          initializeFromGeneratedConfig:
+            config.localDomains === undefined &&
+            instances.public.baseConfigPath === undefined &&
+            instances.private?.baseConfigPath === undefined &&
+            config.initializeFromGeneratedConfig,
         })
       : createResult(options.caddyApplication)
   if (!caddyR.success) return caddyR

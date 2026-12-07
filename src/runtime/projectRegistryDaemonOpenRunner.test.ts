@@ -80,7 +80,7 @@ describe("projectRegistryDaemonOpen Caddy process runner composition", () => {
     const daemonR = await projectRegistryDaemonOpen({
       config: {
         repositoryPath: "/tmp/project-registry-test",
-        initializeFromGeneratedConfig: true,
+        initializeFromGeneratedConfig: false,
         caddyBinary: "/usr/local/libexec/project-registry-caddy",
         caddyUser: "root",
         caddyGroup: "root",
@@ -134,7 +134,7 @@ describe("projectRegistryDaemonOpen Caddy process runner composition", () => {
       const daemonR = await projectRegistryDaemonOpen({
         config: {
           repositoryPath: "/tmp/project-registry-test",
-          initializeFromGeneratedConfig: true,
+          initializeFromGeneratedConfig: false,
           caddyBinary: "/opt/caddy/bin/caddy",
           caddyAdminUrl: "http://127.0.0.1:9",
         },
