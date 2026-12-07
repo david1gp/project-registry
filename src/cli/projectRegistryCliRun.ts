@@ -396,7 +396,8 @@ async function commandRequest(
     return projectRegistryCliRequest(socketPath, requestPath(invocation), {}, requestFetch)
   }
   if (command.kind === "regenerate") {
-    return projectRegistryCliRequest(socketPath, "/api/v1/caddy/regenerate", { method: "POST" }, requestFetch)
+    const path = command.force === true ? "/api/v1/caddy/regenerate?force=1" : "/api/v1/caddy/regenerate"
+    return projectRegistryCliRequest(socketPath, path, { method: "POST" }, requestFetch)
   }
 
   if (command.kind === "project-access-logs") {

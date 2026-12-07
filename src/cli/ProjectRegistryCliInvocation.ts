@@ -72,7 +72,7 @@ export type ProjectRegistryCliInvocation = {
     | { kind: "docs"; name: string; path: string; http: boolean }
     | { kind: "docs-local"; path: string; http: boolean; owner?: string }
     | { kind: "config"; selector?: string }
-    | { kind: "regenerate" }
+    | { kind: "regenerate"; force?: boolean }
     | { kind: "status" }
     | { kind: "tailscale-split-dns-rollback"; owner?: string; stateFile?: string; stateDir?: string }
   json: boolean

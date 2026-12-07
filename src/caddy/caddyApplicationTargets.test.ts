@@ -53,6 +53,7 @@ function retentionReconcileNoSync(options: ProjectAccessLogRetentionReconcileOpt
 }
 
 function options(overrides: Partial<CaddyApplicationOptions> = {}): CaddyApplicationOptions {
+  const loadFetch = overrides.fetch ?? (async () => new Response("", { status: 200 }))
   return {
     repository: {
       read: async () => createResult({ revision: "r1", projects: [structuredClone(mixedProject)] }) as never,
@@ -61,8 +62,10 @@ function options(overrides: Partial<CaddyApplicationOptions> = {}): CaddyApplica
     maxRetries: 0,
     timer: { wait: async () => undefined, setInterval: () => 1, clearInterval: () => undefined },
     processRunner: async () => createResult({ exitCode: 0, stdout: "", stderr: "" }),
-    fetch: async () => new Response("", { status: 200 }),
     ...overrides,
+    // The route-drop guard reads GET /config/ before a fresh target's first load; fakes here count loads only.
+    fetch: (url, init) =>
+      init.method === "GET" ? Promise.resolve(new Response("", { status: 404 })) : loadFetch(url, init),
   }
 }
 

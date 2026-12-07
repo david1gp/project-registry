@@ -496,7 +496,7 @@ describe("caddyAdminLoad", () => {
       {
         timeoutMs: 5,
         timer: fakeTimer.timer,
-        fetch: async (_input, init) => {
+        fetch: async (_input: string, init: RequestInit) => {
           signal = init.signal
           return new Promise<Response>(() => undefined)
         },
@@ -603,7 +603,8 @@ describe("caddyApplication", () => {
         validates += 1
         return createResult({ exitCode: 0, stdout: "", stderr: "" })
       },
-      fetch: async () => {
+      fetch: async (_input: string, init: RequestInit) => {
+        if (init.method === "GET") return new Response("", { status: 404 })
         loads += 1
         return new Response("", { status: 200 })
       },
@@ -764,7 +765,8 @@ describe("caddyApplication", () => {
           validates += 1
           return createResult({ exitCode: 0, stdout: "", stderr: "" })
         },
-        fetch: async () => {
+        fetch: async (_input: string, init: RequestInit) => {
+          if (init.method === "GET") return new Response("", { status: 404 })
           loads += 1
           return new Response("", { status: 200 })
         },
@@ -813,7 +815,8 @@ describe("caddyApplication", () => {
           validates += 1
           return createResult({ exitCode: 0, stdout: "", stderr: "" })
         },
-        fetch: async () => {
+        fetch: async (_input: string, init: RequestInit) => {
+          if (init.method === "GET") return new Response("", { status: 404 })
           loads += 1
           return new Response("", { status: 200 })
         },
@@ -929,7 +932,8 @@ describe("caddyApplication", () => {
         clock: () => projectAccessLogCaddyRetention.rollKeepDays * 24 * 60 * 60 * 1_000 + 1,
         timer: timerFake().timer,
         processRunner: async () => createResult({ exitCode: 1, stdout: "", stderr: "" }),
-        fetch: async () => {
+        fetch: async (_input: string, init: RequestInit) => {
+          if (init.method === "GET") return new Response("", { status: 404 })
           loads += 1
           return new Response("", { status: 200 })
         },
@@ -970,7 +974,8 @@ describe("caddyApplication", () => {
         clock: () => retentionNow,
         timer: timerFake().timer,
         processRunner: async () => createResult({ exitCode: 0, stdout: "", stderr: "" }),
-        fetch: async () => {
+        fetch: async (_input: string, init: RequestInit) => {
+          if (init.method === "GET") return new Response("", { status: 404 })
           loads += 1
           if (loads === 1) {
             firstLoadStarted.resolve()
@@ -1040,7 +1045,8 @@ describe("caddyApplication", () => {
         clock: () => retentionNow,
         timer: timerFake().timer,
         processRunner: async () => createResult({ exitCode: 0, stdout: "", stderr: "" }),
-        fetch: async () => {
+        fetch: async (_input: string, init: RequestInit) => {
+          if (init.method === "GET") return new Response("", { status: 404 })
           loads += 1
           if (loads === 1) application?.()
           return new Response("", { status: 200 })
@@ -1176,7 +1182,8 @@ describe("caddyApplication", () => {
         clock: () => retentionNow,
         timer: timerFake().timer,
         processRunner: async () => createResult({ exitCode: 0, stdout: "", stderr: "" }),
-        fetch: async () => {
+        fetch: async (_input: string, init: RequestInit) => {
+          if (init.method === "GET") return new Response("", { status: 404 })
           loads += 1
           if (loads === 1) return new Response("", { status: 200 })
           secondLoadStarted.resolve()
@@ -1325,7 +1332,8 @@ describe("caddyApplication", () => {
         clock: () => retentionNow,
         timer: timerFake().timer,
         processRunner: async () => createResult({ exitCode: 0, stdout: "", stderr: "" }),
-        fetch: async () => {
+        fetch: async (_input: string, init: RequestInit) => {
+          if (init.method === "GET") return new Response("", { status: 404 })
           loads += 1
           if (loads === 1) {
             firstLoadStarted.resolve()
@@ -1378,7 +1386,8 @@ describe("caddyApplication", () => {
         validates += 1
         return createResult({ exitCode: 0, stdout: "", stderr: "" })
       },
-      fetch: async () => {
+      fetch: async (_input: string, init: RequestInit) => {
+        if (init.method === "GET") return new Response("", { status: 404 })
         loads += 1
         return new Response("", { status: 200 })
       },
@@ -1438,7 +1447,8 @@ describe("caddyApplication", () => {
           validates += 1
           return createResult({ exitCode: 0, stdout: "", stderr: "" })
         },
-        fetch: async () => {
+        fetch: async (_input: string, init: RequestInit) => {
+          if (init.method === "GET") return new Response("", { status: 404 })
           loads += 1
           return new Response("", { status: 200 })
         },
@@ -1483,7 +1493,8 @@ describe("caddyApplication", () => {
           validates += 1
           return createResult({ exitCode: 0, stdout: "", stderr: "" })
         },
-        fetch: async () => {
+        fetch: async (_input: string, init: RequestInit) => {
+          if (init.method === "GET") return new Response("", { status: 404 })
           loads += 1
           return new Response("", { status: 200 })
         },
@@ -1529,7 +1540,8 @@ describe("caddyApplication", () => {
         validates += 1
         return createResult({ exitCode: validates === 1 ? 1 : 0, stdout: "", stderr: "" })
       },
-      fetch: async () => {
+      fetch: async (_input: string, init: RequestInit) => {
+        if (init.method === "GET") return new Response("", { status: 404 })
         loads += 1
         return new Response("", { status: 200 })
       },
@@ -1576,7 +1588,8 @@ describe("caddyApplication", () => {
         validates += 1
         return createResult({ exitCode: 0, stdout: "", stderr: "" })
       },
-      fetch: async () => {
+      fetch: async (_input: string, init: RequestInit) => {
+        if (init.method === "GET") return new Response("", { status: 404 })
         loads += 1
         return new Response("", { status: 200 })
       },
@@ -1614,7 +1627,8 @@ describe("caddyApplication", () => {
         validates += 1
         return createResult({ exitCode: validates === 1 ? 1 : 0, stdout: "", stderr: "" })
       },
-      fetch: async () => {
+      fetch: async (_input: string, init: RequestInit) => {
+        if (init.method === "GET") return new Response("", { status: 404 })
         loads += 1
         return new Response("", { status: 200 })
       },
@@ -1639,7 +1653,8 @@ describe("caddyApplication", () => {
       maxRetries: 1,
       timer: timerFake().timer,
       processRunner: async () => createResult({ exitCode: 1, stdout: "", stderr: "" }),
-      fetch: async () => {
+      fetch: async (_input: string, init: RequestInit) => {
+        if (init.method === "GET") return new Response("", { status: 404 })
         loads += 1
         return new Response("", { status: 200 })
       },
@@ -1667,7 +1682,8 @@ describe("caddyApplication", () => {
       maxRetries: 1,
       timer: timerFake().timer,
       processRunner: async () => createResult({ exitCode: 0, stdout: "", stderr: "" }),
-      fetch: async () => {
+      fetch: async (_input: string, init: RequestInit) => {
+        if (init.method === "GET") return new Response("", { status: 404 })
         loads += 1
         return new Response("", { status: loads === 1 ? 200 : 503 })
       },
@@ -1704,7 +1720,8 @@ describe("caddyApplication", () => {
         validates += 1
         return createResult({ exitCode: 0, stdout: "", stderr: "" })
       },
-      fetch: async () => {
+      fetch: async (_input: string, init: RequestInit) => {
+        if (init.method === "GET") return new Response("", { status: 404 })
         loads += 1
         return new Response("", { status: 200 })
       },
@@ -1737,7 +1754,8 @@ describe("caddyApplication", () => {
         validates += 1
         return createResult({ exitCode: 0, stdout: "", stderr: "" })
       },
-      fetch: async () => {
+      fetch: async (_input: string, init: RequestInit) => {
+        if (init.method === "GET") return new Response("", { status: 404 })
         loads += 1
         return new Response("", { status: 200 })
       },
@@ -1770,7 +1788,8 @@ describe("caddyApplication", () => {
         validates += 1
         return createResult({ exitCode: 0, stdout: "", stderr: "" })
       },
-      fetch: async () => {
+      fetch: async (_input: string, init: RequestInit) => {
+        if (init.method === "GET") return new Response("", { status: 404 })
         loads += 1
         return new Response("", { status: 200 })
       },
@@ -1949,7 +1968,8 @@ describe("caddyApplication", () => {
       const applicationR = caddyApplicationCreate({
         repository: { read: async () => malformed as never },
         timer: timerFake().timer,
-        fetch: async () => {
+        fetch: async (_input: string, init: RequestInit) => {
+          if (init.method === "GET") return new Response("", { status: 404 })
           loads += 1
           return new Response("", { status: 200 })
         },
@@ -1985,7 +2005,8 @@ describe("caddyApplication", () => {
         validations += 1
         return createResult({ exitCode: 0, stdout: "", stderr: "" })
       },
-      fetch: async () => {
+      fetch: async (_input: string, init: RequestInit) => {
+        if (init.method === "GET") return new Response("", { status: 404 })
         loads += 1
         return new Response("", { status: 200 })
       },
@@ -2109,7 +2130,8 @@ describe("caddyApplication", () => {
         validations += 1
         return createResult({ exitCode: validations === 1 ? 1 : 0, stdout: "", stderr: "" })
       },
-      fetch: async () => {
+      fetch: async (_input: string, init: RequestInit) => {
+        if (init.method === "GET") return new Response("", { status: 404 })
         loads += 1
         return new Response("", { status: 200 })
       },
@@ -2158,7 +2180,8 @@ describe("caddyApplication", () => {
         validates += 1
         return createResult({ exitCode: validates === 1 ? 1 : 0, stdout: "", stderr: "" })
       },
-      fetch: async () => {
+      fetch: async (_input: string, init: RequestInit) => {
+        if (init.method === "GET") return new Response("", { status: 404 })
         loads += 1
         return new Response("", { status: 200 })
       },
@@ -2316,7 +2339,7 @@ describe("caddyApplication", () => {
       repository: { read: async () => createResult(snapshot("revision-active-load")) },
       maxRetries: 0,
       processRunner: async () => createResult({ exitCode: 0, stdout: "", stderr: "" }),
-      fetch: async (_input, init) => {
+      fetch: async (_input: string, init: RequestInit) => {
         loads += 1
         signal = init.signal
         loadStarted?.()
@@ -2362,7 +2385,8 @@ describe("caddyApplication", () => {
       timer: fakeTimer.timer,
       loadTimeoutMs: 5,
       processRunner: async () => createResult({ exitCode: 0, stdout: "", stderr: "" }),
-      fetch: async (_input, init) => {
+      fetch: async (_input: string, init: RequestInit) => {
+        if (init.method === "GET") return new Response("", { status: 404 })
         loads += 1
         signal = init.signal
         loadStarted.resolve()
@@ -2394,7 +2418,8 @@ describe("caddyApplication", () => {
       const applicationR = caddyApplicationCreate({
         repository: { read: async () => createResult(snapshot("revision-failed-load")) },
         processRunner: async () => createResult({ exitCode: 0, stdout: "", stderr: "" }),
-        fetch: async () => {
+        fetch: async (_input: string, init: RequestInit) => {
+          if (init.method === "GET") return new Response("", { status: 404 })
           loads += 1
           loadStarted.resolve()
           return response.promise
@@ -2430,7 +2455,8 @@ describe("caddyApplication", () => {
       timer: fakeTimer.timer,
       maxRetries: 0,
       processRunner: async () => createResult({ exitCode: 0, stdout: "", stderr: "" }),
-      fetch: async () => {
+      fetch: async (_input: string, init: RequestInit) => {
+        if (init.method === "GET") return new Response("", { status: 404 })
         loads += 1
         if (loads === 1) {
           loadStarted.resolve()

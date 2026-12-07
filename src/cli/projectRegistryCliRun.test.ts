@@ -1841,6 +1841,25 @@ describe("projectRegistryCliRun", () => {
     expect(stdout.join("")).toBe("regenerated\n")
   })
 
+  test("regenerate --force asks the daemon to bypass the route-drop guard", async () => {
+    const requests: Array<{ path: string; query: string; method: string }> = []
+    const exitCode = await projectRegistryCliRun(["regenerate", "--force"], {
+      environment: { USER: "david" },
+      requestFetch: async (input, init) => {
+        const url = new URL(String(input))
+        requests.push({ path: url.pathname, query: url.search, method: init?.method ?? "GET" })
+        return Response.json({
+          success: true,
+          data: { revision: "current", changed: true, applied: true, attempts: 1 },
+        })
+      },
+      stdout: () => undefined,
+    })
+
+    expect(exitCode).toBe(0)
+    expect(requests).toEqual([{ path: "/api/v1/caddy/regenerate", query: "?force=1", method: "POST" }])
+  })
+
   test("derives project name and path and disables docs by default for project create", async () => {
     const requests: Array<{ path: string; method: string; body?: unknown }> = []
     const stdout: string[] = []

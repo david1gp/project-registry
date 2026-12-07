@@ -15,6 +15,7 @@ import type { CaddyApplicationStatus } from "./CaddyApplicationStatus.js"
 import type { CaddyApplicationTarget } from "./CaddyApplicationTarget.js"
 import type { CaddyConfig } from "./CaddyConfig.js"
 import type { CaddyTimer } from "./CaddyTimer.js"
+import { caddyAdminConfigRead } from "./caddyAdminConfigRead.js"
 import { caddyAdminLoad } from "./caddyAdminLoad.js"
 import { caddyApplicationQueueCreate } from "./caddyApplicationQueueCreate.js"
 import { caddyConfigGenerate } from "./caddyConfigGenerate.js"
@@ -22,6 +23,7 @@ import { caddyConfigHostnames } from "./caddyConfigHostnames.js"
 import { caddyConfigOptionsSchema } from "./caddyConfigOptionsSchema.js"
 import { caddyConfigSerialize } from "./caddyConfigSerialize.js"
 import { caddyConfigValidate } from "./caddyConfigValidate.js"
+import { caddyConfigRouteCount, caddyRouteDropRefusal } from "./caddyRouteDropGuard.js"
 
 const defaultIntervalMs = 60_000
 const defaultMaxRetries = 2
@@ -30,6 +32,8 @@ const defaultRetryDelayMs = 1_000
 type QueuedSnapshot = {
   snapshot: ProjectRepositorySnapshot
   force: boolean
+  allowRouteDrop: boolean
+  startup: boolean
   initialize: boolean
   periodic: boolean
   sequence: number
@@ -38,6 +42,8 @@ type QueuedSnapshot = {
 type TriggerOperation = {
   sequence: number
   force: boolean
+  allowRouteDrop: boolean
+  startup: boolean
   initialize: boolean
   periodic: boolean
   promise: PromiseResult<CaddyApplicationResult>
@@ -419,7 +425,13 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
             ? []
             : [{ visibility: "private" as const, options: applicationOptions.targets.private }]),
         ]
-  ).map((target) => ({ ...target, lastAppliedSerialized: undefined as string | undefined, reloadRequired: false }))
+  ).map((target) => ({
+    ...target,
+    lastAppliedSerialized: undefined as string | undefined,
+    // Route count of the last config this target acknowledged; undefined until the first load.
+    lastAppliedRouteCount: undefined as number | undefined,
+    reloadRequired: false,
+  }))
   let reloadRequired = false
   let pending: QueuedSnapshot | undefined
   let running: PromiseResult<CaddyApplicationResult> | undefined
@@ -527,6 +539,8 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
   async function snapshotApply(
     snapshot: ProjectRepositorySnapshot,
     force: boolean,
+    allowRouteDrop: boolean,
+    startup: boolean,
     initialize: boolean,
     periodic: boolean,
     sequence: number,
@@ -563,6 +577,7 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
       target: (typeof targets)[number]
       config: CaddyConfig
       serialized: string
+      routeCount: number
       required: boolean
     }> = []
     const accessLogRoots = new Set<string>()
@@ -602,6 +617,7 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
         target,
         config: generatedR.data,
         serialized: serializedR.data,
+        routeCount: caddyConfigRouteCount(generatedR.data),
         required: initialize || force || target.reloadRequired || target.lastAppliedSerialized !== serializedR.data,
       })
     }
@@ -635,6 +651,7 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
     }
 
     let lastError = "Caddy application failed"
+    let refused = false
     for (let retry = 0; retry <= maxRetries; retry += 1) {
       if (stopped) return stoppedResult()
       status = {
@@ -664,6 +681,21 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
           break
         }
       }
+      // Route-drop guard: refuse the whole candidate set before the first load, so no sibling target
+      // publishes a sharp route drop. Initialization loads nothing, so it is never guarded.
+      if (!failed && !initialize && !allowRouteDrop) {
+        for (const candidate of candidates) {
+          if (!candidate.required) continue
+          const refusal = await routeDropRefusalResolve(candidate.target, candidate.routeCount)
+          if (stopped) return stoppedResult()
+          if (refusal === undefined) continue
+          candidate.target.reloadRequired = true
+          lastError = refusal
+          failed = true
+          refused = true
+          break
+        }
+      }
       if (!failed && initialize) {
         const now = clock()
         status = {
@@ -677,6 +709,7 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
         }
         for (const candidate of candidates) {
           candidate.target.lastAppliedSerialized = candidate.serialized
+          candidate.target.lastAppliedRouteCount = candidate.routeCount
           candidate.target.reloadRequired = false
         }
         reloadRequired = false
@@ -710,6 +743,7 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
             break
           }
           candidate.target.lastAppliedSerialized = candidate.serialized
+          candidate.target.lastAppliedRouteCount = candidate.routeCount
           candidate.target.reloadRequired = false
           candidate.required = false
         }
@@ -743,6 +777,8 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
       }
 
       if (statusSequence === sequence) status = { ...status, error: lastError }
+      // A refused drop is not transient: retrying would only repeat the same refusal.
+      if (refused) break
       if (pending !== undefined) break
       if (retry < maxRetries) {
         const waitR = await retryWait()
@@ -773,6 +809,9 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
         error: lastError,
       }
     }
+    // A refused startup keeps the daemon serving so the refusal stays visible in status and
+    // `regenerate --force` remains reachable; Caddy keeps its live config. Other triggers report the error.
+    if (refused && startup) return createResult({ revision: snapshot.revision, changed: false, applied: false, attempts: 1 })
     return createResultError("caddyApplication", lastError)
   }
 
@@ -787,6 +826,8 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
           result = await snapshotApply(
             queued.snapshot,
             queued.force,
+            queued.allowRouteDrop,
+            queued.startup,
             queued.initialize,
             queued.periodic,
             queued.sequence,
@@ -856,6 +897,8 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
   function snapshotQueue(
     snapshot: ProjectRepositorySnapshot,
     force: boolean,
+    allowRouteDrop: boolean,
+    startup: boolean,
     initialize: boolean,
     periodic: boolean,
     sequence: number,
@@ -864,6 +907,8 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
     pending = {
       snapshot,
       force: force || pending?.force === true,
+      allowRouteDrop: allowRouteDrop || pending?.allowRouteDrop === true,
+      startup,
       initialize,
       periodic: periodic || pending?.periodic === true,
       sequence,
@@ -908,6 +953,8 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
     const queued = snapshotQueue(
       snapshot,
       operation.force,
+      operation.allowRouteDrop,
+      operation.startup,
       operation.initialize,
       operation.periodic,
       operation.sequence,
@@ -916,7 +963,13 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
     return triggerResultLatest(operation, result)
   }
 
-  function trigger(force: boolean, initialize = false, periodic = false): PromiseResult<CaddyApplicationResult> {
+  function trigger(
+    force: boolean,
+    initialize = false,
+    periodic = false,
+    allowRouteDrop = false,
+    startup = false,
+  ): PromiseResult<CaddyApplicationResult> {
     if (stopped) return Promise.resolve(stoppedResult())
     const sequence = triggerSequence + 1
     triggerSequence = sequence
@@ -927,6 +980,8 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
     const operation: TriggerOperation = {
       sequence,
       force,
+      allowRouteDrop,
+      startup,
       initialize,
       periodic,
       promise,
@@ -950,6 +1005,26 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
       },
     )
     return promise
+  }
+
+  // The live config is read only when this target has no acknowledged load yet (fresh daemon).
+  // An unreadable live config is not guarded: the load itself would then be the only judge.
+  async function routeDropRefusalResolve(
+    target: (typeof targets)[number],
+    routeCount: number,
+  ): Promise<string | undefined> {
+    let previous = target.lastAppliedRouteCount
+    if (previous === undefined) {
+      const liveR = await caddyAdminConfigRead({
+        adminUrl: target.options.adminUrl,
+        fetch: applicationOptions.fetch,
+        timeoutMs: applicationOptions.loadTimeoutMs,
+        timer,
+      })
+      if (!liveR.success) return undefined
+      previous = caddyConfigRouteCount(liveR.data)
+    }
+    return caddyRouteDropRefusal(previous, routeCount)
   }
 
   function startInterval(): void {
@@ -978,7 +1053,7 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
   }
 
   function startupTrigger(): PromiseResult<CaddyApplicationResult> {
-    return trigger(!initializeFromGeneratedConfig, initializeFromGeneratedConfig)
+    return trigger(!initializeFromGeneratedConfig, initializeFromGeneratedConfig, false, false, true)
   }
 
   const application: CaddyApplication = {
@@ -1000,7 +1075,7 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
       }
       return startupTrigger()
     },
-    regenerate: () => trigger(true),
+    regenerate: (options) => trigger(true, false, false, options?.allowRouteDrop === true),
     projectChange: () => trigger(false),
     status: () => caddyApplicationStatusCopy(status),
     stop: () => {

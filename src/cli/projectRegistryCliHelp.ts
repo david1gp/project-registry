@@ -22,7 +22,7 @@ Commands:
   Page paths allow only route-safe ASCII letters, digits, ., _, -, and /; index.md is reserved.
   Reusing a page path updates it within the owner's docs space.
   config [selector]
-  regenerate
+  regenerate [--force]    Reapply Caddy config; --force bypasses the route-drop guard
   status
   version             Show deployed backend and local CLI/library versions
   user default-domain get

@@ -1591,7 +1591,9 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
     }
 
     if (route.kind === "regenerate") {
-      const regeneratedR = await options.caddyApplication.regenerate()
+      const regeneratedR = await options.caddyApplication.regenerate({
+        allowRouteDrop: url.searchParams.get("force") === "1",
+      })
       if (!regeneratedR.success) return resultErrorResponse(regeneratedR, route.legacy, "caddy")
       return successResponse(regeneratedR.data)
     }

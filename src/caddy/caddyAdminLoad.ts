@@ -149,7 +149,7 @@ function caddyAdminLoadOptionsNormalize(options: unknown, fetchOverride: unknown
   }
 }
 
-function caddyAdminLoadTimeoutSchedule(
+export function caddyAdminLoadTimeoutSchedule(
   timer: CaddyTimer | undefined,
   callback: () => void,
   delayMs: number,

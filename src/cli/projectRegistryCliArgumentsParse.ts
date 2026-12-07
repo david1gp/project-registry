@@ -114,6 +114,7 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
   let tokenStdin = false
   let apply = false
   let all = false
+  let force = false
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index]!
@@ -153,6 +154,7 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
       "--token-stdin",
       "--apply",
       "--all",
+      "--force",
     ]
     // svc-only short/follow flags stay unknown everywhere else.
     const svcOnly = argument === "--follow" || argument === "-f" || argument === "-n" || argument.startsWith("-n=")
@@ -166,6 +168,7 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
       if (argument === "--token-stdin") tokenStdin = true
       if (argument === "--apply") apply = true
       if (argument === "--all") all = true
+      if (argument === "--force") force = true
       continue
     }
 
@@ -609,6 +612,7 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
   const hasStateOptions = stateFile !== undefined || stateDir !== undefined
   const hasHttp = booleans.has("--http")
 
+  if (force && subject !== "regenerate") return createResultError(op, "Option --force is only valid with regenerate.")
   if ((toOwner !== undefined || sourcePathRewrite !== undefined) && !(subject === "project" && action === "move"))
     return createResultError(op, "Move options require project move.")
   if (subject === "project" && action === "move") {
@@ -1187,7 +1191,7 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
     !hasAccessLogOptions &&
     !hasHttp
   ) {
-    return createResult({ command: { kind: "regenerate" }, json, socket })
+    return createResult({ command: { kind: "regenerate", ...(force ? { force: true } : {}) }, json, socket })
   }
   if (
     subject === "status" &&

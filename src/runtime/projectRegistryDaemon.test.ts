@@ -729,7 +729,9 @@ describe("projectRegistryDaemonCreate", () => {
         validations += 1
         return createResult({ exitCode: validations <= 3 ? 1 : 0, stdout: "", stderr: "" })
       },
-      caddyFetch: async () => {
+      caddyFetch: async (_url, init) => {
+        // The route-drop guard reads GET /config/ before a periodic first load; only POST /load counts.
+        if (init.method === "GET") return new Response("", { status: 404 })
         loads += 1
         return new Response("", { status: 200 })
       },

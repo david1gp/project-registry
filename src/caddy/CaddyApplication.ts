@@ -5,7 +5,8 @@ import type { CaddyApplicationStatus } from "./CaddyApplicationStatus.js"
 export type CaddyApplication = {
   start(): PromiseResult<CaddyApplicationResult>
   startup(): PromiseResult<CaddyApplicationResult>
-  regenerate(): PromiseResult<CaddyApplicationResult>
+  // allowRouteDrop bypasses the route-drop guard for one deliberate regeneration (CLI: regenerate --force).
+  regenerate(options?: { allowRouteDrop?: boolean }): PromiseResult<CaddyApplicationResult>
   projectChange(): PromiseResult<CaddyApplicationResult>
   status(): CaddyApplicationStatus
   // The production application returns a drain Result; void remains supported

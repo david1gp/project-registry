@@ -134,6 +134,7 @@ describe("projectRegistryCliArgumentsParse", () => {
     [["config", "apps.http.servers"], { kind: "config", selector: "apps.http.servers" }],
     [["status"], { kind: "status" }],
     [["regenerate"], { kind: "regenerate" }],
+    [["regenerate", "--force"], { kind: "regenerate", force: true }],
     [["version"], { kind: "backend-version" }],
     [["user", "default-domain", "get"], { kind: "user-default-domain-get" }],
     [["user", "default-domain", "set", "Example.COM."], { kind: "user-default-domain-set", domain: "example.com" }],
@@ -509,6 +510,8 @@ describe("projectRegistryCliArgumentsParse", () => {
     [["project", "create", "--ownership", "external"], "Option --ownership requires --service."],
     [["project", "edit", "site", "--ownership", "registry"], "Option --ownership requires --service."],
     [["project", "edit", "site", "--type", "private"], "Unknown option: --type."],
+    [["status", "--force"], "Option --force is only valid with regenerate."],
+    [["config", "--force"], "Option --force is only valid with regenerate."],
     [
       ["project", "edit", "site", "--service", "api", "--ownership", "local"],
       "Option --ownership must be registry or external.",
