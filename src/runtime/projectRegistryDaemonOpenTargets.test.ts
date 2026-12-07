@@ -162,7 +162,18 @@ test("daemon loads both admin URLs, preserves zero-route private baseline admin/
         expect((await daemonR.data.caddyApplication.projectChange()).success).toBe(true)
         expect(harness.loaded).toHaveLength(3)
         expect(harness.loaded[2]!.url).toBe("http://127.0.0.1:2020/load")
-        expect(harness.loaded[2]!.config as unknown).toEqual(privateBase)
+        // The default TLS minimum (tls1.3) is applied to the private TLS server on every load.
+        expect(harness.loaded[2]!.config as unknown).toEqual({
+          ...privateBase,
+          apps: {
+            ...privateBase.apps,
+            http: {
+              servers: {
+                srv0: { ...privateBase.apps.http.servers.srv0, tls_connection_policies: [{ protocol_min: "tls1.3" }] },
+              },
+            },
+          },
+        })
       } finally {
         await daemonR.data.caddyApplication.stop()
       }
