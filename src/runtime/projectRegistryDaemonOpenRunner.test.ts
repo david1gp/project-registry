@@ -55,6 +55,14 @@ function daemonDependencies() {
   return { filesystem, serverFactory }
 }
 
+// Fail-closed fixture: tests must never post to a real Caddy admin. Any load
+// request is answered locally and recorded, so a regression reaches no server.
+const caddyAdminRequests: string[] = []
+const noLiveCaddyFetch = async (url: string) => {
+  caddyAdminRequests.push(url)
+  return new Response("", { status: 200 })
+}
+
 const timer = {
   wait: async () => undefined,
   setInterval: () => undefined,
@@ -76,7 +84,9 @@ describe("projectRegistryDaemonOpen Caddy process runner composition", () => {
         caddyBinary: "/usr/local/libexec/project-registry-caddy",
         caddyUser: "root",
         caddyGroup: "root",
+        caddyAdminUrl: "http://127.0.0.1:9",
       },
+      caddyFetch: noLiveCaddyFetch,
       repository: repository(),
       filesystem,
       serverFactory,
@@ -92,6 +102,7 @@ describe("projectRegistryDaemonOpen Caddy process runner composition", () => {
     if (!daemonR.success) return
 
     expect((await daemonR.data.start()).success).toBe(true)
+    expect(caddyAdminRequests.at(-1)).toBe("http://127.0.0.1:9/load")
     expect(calls).toHaveLength(1)
     expect(calls[0]).toMatchObject({
       command: "/usr/local/libexec/project-registry-caddy",
@@ -125,7 +136,9 @@ describe("projectRegistryDaemonOpen Caddy process runner composition", () => {
           repositoryPath: "/tmp/project-registry-test",
           initializeFromGeneratedConfig: true,
           caddyBinary: "/opt/caddy/bin/caddy",
+          caddyAdminUrl: "http://127.0.0.1:9",
         },
+        caddyFetch: noLiveCaddyFetch,
         repository: repository(),
         filesystem,
         serverFactory,
@@ -140,6 +153,7 @@ describe("projectRegistryDaemonOpen Caddy process runner composition", () => {
       if (!daemonR.success) return
 
       expect((await daemonR.data.start()).success).toBe(true)
+      expect(caddyAdminRequests.at(-1)).toBe("http://127.0.0.1:9/load")
       expect(spawn).toHaveBeenCalledTimes(1)
       expect(spawn.mock.calls[0]?.[0]).toEqual(["/opt/caddy/bin/caddy", "validate", "--config", "-", "--adapter", ""])
       await daemonR.data.shutdown()
