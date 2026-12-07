@@ -1280,6 +1280,56 @@ describe("project use cases", () => {
     expect(deleteResultValue).toEqual(createResult(deleteMutation))
   })
 
+  test("creates a private apex only when the operator grandfather list names it exactly", async () => {
+    const access = accessCreate(
+      { subject: "admin-subject", username: "admin", role: "admin" },
+      { shared: "admin" },
+    )
+    const apexInput = {
+      owner: "shared",
+      name: "project-dashboard",
+      caddy: { domains: ["wonder1.de"], networkVisibility: "private" },
+    }
+
+    const rejectedRepository = repositoryCreate()
+    const rejected = await projectCreate(
+      { repository: rejectedRepository, access, portRange: { from: 3800, to: 3899 } },
+      apexInput,
+      { expectedRevision: currentRevision },
+    )
+    expect(rejected.success).toBe(false)
+    expect(rejectedRepository.calls.create).toHaveLength(0)
+
+    const grandfatheredRepository = repositoryCreate()
+    const created = await projectCreate(
+      {
+        repository: grandfatheredRepository,
+        access,
+        portRange: { from: 3800, to: 3899 },
+        privateDnsGrandfatheredHostnames: ["wonder1.de"],
+      },
+      apexInput,
+      { expectedRevision: currentRevision },
+    )
+    expect(created.success).toBe(true)
+    expect(grandfatheredRepository.calls.create).toHaveLength(1)
+
+    // The exception is exact: a sibling of the apex stays inside the zone policy, and a wildcard never widens.
+    const wildcardRepository = repositoryCreate()
+    const wildcard = await projectCreate(
+      {
+        repository: wildcardRepository,
+        access,
+        portRange: { from: 3800, to: 3899 },
+        privateDnsGrandfatheredHostnames: ["wonder1.de"],
+      },
+      { ...apexInput, caddy: { domains: ["*.wonder1.de"], networkVisibility: "private" } },
+      { expectedRevision: currentRevision },
+    )
+    expect(wildcard.success).toBe(false)
+    expect(wildcardRepository.calls.create).toHaveLength(0)
+  })
+
   test("rejects cross-zone, apex, and wildcard private claims on create without mutating", async () => {
     const access = accessCreate(
       { subject: "admin-subject", username: "admin", role: "admin" },

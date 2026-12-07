@@ -71,6 +71,7 @@ type ApiHandlerOptions = {
   configOptions?: CaddyConfigOptions
   portRange?: ProjectPortRange
   defaultUserDomains?: Readonly<Record<string, string>>
+  privateDnsGrandfatheredHostnames?: readonly string[]
   docsPublishers?: Readonly<Record<string, readonly string[]>>
   dev?: {
     enabled: boolean
@@ -1123,6 +1124,7 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
       access: resolvedAccess,
       portRange: options.portRange,
       defaultUserDomains: options.defaultUserDomains,
+      privateDnsGrandfatheredHostnames: options.privateDnsGrandfatheredHostnames,
     }
 
     if (route.kind === "project-move") {

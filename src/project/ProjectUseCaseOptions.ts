@@ -7,4 +7,6 @@ export type ProjectUseCaseOptions = {
   access: ProjectAccess
   portRange?: ProjectPortRange
   defaultUserDomains?: Readonly<Record<string, string>>
+  /** Operator-listed exact private hostnames (privateDns.grandfatheredHostnames) that a create may claim outside the zone policy, e.g. a pre-policy bare apex. */
+  privateDnsGrandfatheredHostnames?: readonly string[]
 }

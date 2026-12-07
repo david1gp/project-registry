@@ -98,7 +98,12 @@ export async function projectCreate(
   if (!defaultDomainR.success) return defaultDomainR
 
   const visibilityAppliedInput = projectCreateVisibilityDefaultApply(input, owner)
-  const tailscaleR = projectTailscalePrivateRoutesValidate(visibilityAppliedInput, owner, op)
+  const tailscaleR = projectTailscalePrivateRoutesValidate(
+    visibilityAppliedInput,
+    owner,
+    op,
+    options.privateDnsGrandfatheredHostnames,
+  )
   if (!tailscaleR.success) return tailscaleR
 
   const projectR = projectCanonicalNormalize(visibilityAppliedInput, {
@@ -112,7 +117,12 @@ export async function projectCreate(
   // Post-normalize pass: domain-less inputs receive their default domain
   // inside normalize, so the pre-normalize check above cannot see injected
   // domains. Re-run on the canonical project to close that bypass.
-  const tailscaleNormalizedR = projectTailscalePrivateRoutesValidate(projectR.data, owner, op)
+  const tailscaleNormalizedR = projectTailscalePrivateRoutesValidate(
+    projectR.data,
+    owner,
+    op,
+    options.privateDnsGrandfatheredHostnames,
+  )
   if (!tailscaleNormalizedR.success) return tailscaleNormalizedR
 
   const repositoryOptions = { actor: actorR.data.username, expectedRevision: expectedRevisionR.data }
