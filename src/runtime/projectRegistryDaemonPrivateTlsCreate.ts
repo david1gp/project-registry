@@ -9,6 +9,7 @@ import {
   projectPrivateTlsEnrollmentPlanCreate,
 } from "../project/projectPrivateTlsEnrollment.js"
 import type { ProjectPrivateTlsGateSnapshot } from "../project/projectPrivateTlsGate.js"
+import { projectPrivateTlsGateSnapshotChanged } from "../project/projectPrivateTlsGateSnapshotChanged.js"
 import { projectPrivateTlsTokenResolve } from "../project/projectPrivateTlsTokenSelect.js"
 import { tailscaleGrandfatheredHostnamesNormalize } from "../tailscale/tailscaleGrandfatheredHostnamesNormalize.js"
 import type { ProjectRegistryDaemonPrivateTlsStatus } from "./projectRegistryDaemonPrivateTlsStatusSchema.js"
@@ -96,6 +97,8 @@ export function projectRegistryDaemonPrivateTlsCreate(options: {
   credentialResolve?: (owner: string, hostname: string) => PromiseResult<string | undefined>
   trustedProbe?: (hostname: string) => PromiseResult<"trusted">
   gateState?: { update(snapshot: ProjectPrivateTlsGateSnapshot): void }
+  /** Called after a drain published a gate snapshot that changes what the private Caddy may serve. */
+  gateChange?: () => void
   repositoryProjectsCurrent?: () => PromiseResult<readonly Project[]>
   logger?: (message: string) => void
   clock?: () => number
@@ -105,6 +108,7 @@ export function projectRegistryDaemonPrivateTlsCreate(options: {
   }
 }): Result<{
   start(): Result<void>
+  startupSettle(maxWaitMs: number): Promise<"settled" | "timeout">
   shutdown(): PromiseResult<void>
   status(): ProjectRegistryDaemonPrivateTlsStatus
   projectCreateAfterPersistence(project: Project): void
@@ -147,6 +151,9 @@ export function projectRegistryDaemonPrivateTlsCreate(options: {
   if (options.gateState !== undefined && options.trustedProbe === undefined) {
     return createResultError(op, "Private TLS gate state requires a trust probe; nothing could ever be proven")
   }
+  if (options.gateChange !== undefined && typeof options.gateChange !== "function") {
+    return createResultError(op, "Private TLS gate change handler is invalid")
+  }
   if (options.repositoryProjectsCurrent !== undefined && typeof options.repositoryProjectsCurrent !== "function") {
     return createResultError(op, "Private TLS project snapshot accessor is invalid")
   }
@@ -187,6 +194,8 @@ export function projectRegistryDaemonPrivateTlsCreate(options: {
   let drainPromise: Promise<void> = Promise.resolve()
   let shutdownPromise: PromiseResult<void> | undefined
   let snapshotFailed = false
+  // Mirrors the gate state's initial empty snapshot: the first drain that proves anything is a change.
+  let gatePublished: ProjectPrivateTlsGateSnapshot = { enrolled: [], wildcardCovered: [], proven: [] }
 
   function log(message: string): void {
     try {
@@ -517,14 +526,26 @@ export function projectRegistryDaemonPrivateTlsCreate(options: {
     }
 
     if (options.gateState !== undefined) {
+      const next: ProjectPrivateTlsGateSnapshot = {
+        enrolled: [...enrolled.keys()].sort(),
+        wildcardCovered: [...wildcardCovered],
+        proven: [...proven.keys()].sort(),
+      }
       try {
-        options.gateState.update({
-          enrolled: [...enrolled.keys()].sort(),
-          wildcardCovered: [...wildcardCovered],
-          proven: [...proven.keys()].sort(),
-        })
+        options.gateState.update(next)
       } catch {
         // A failing gate publish must not break the drain; the last snapshot stands.
+        return
+      }
+      const changed = projectPrivateTlsGateSnapshotChanged(gatePublished, next)
+      gatePublished = next
+      if (changed && !stopped) {
+        try {
+          // Newly proven (or released) names reach the private Caddy now, not at the next periodic regenerate.
+          options.gateChange?.()
+        } catch {
+          // The handler only schedules a regenerate; its failure must not break tracking.
+        }
       }
     }
   }
@@ -619,6 +640,26 @@ export function projectRegistryDaemonPrivateTlsCreate(options: {
       // arms the retry timer only when enrollment or proof stays deferred.
       if (active) drainKick()
       return createResult(undefined)
+    },
+    // Bounded wait for the drains queued so far (the start drain included), so the first private Caddy
+    // config is generated from the proven gate instead of the empty one. Probes can hang, hence the bound.
+    async startupSettle(maxWaitMs: number): Promise<"settled" | "timeout"> {
+      if (!active || !started) return "settled"
+      const startedAt = clock()
+      let handle: ReturnType<typeof globalThis.setTimeout> | undefined
+      const timeout = new Promise<"timeout">((resolve) => {
+        handle = globalThis.setTimeout(() => resolve("timeout"), maxWaitMs)
+      })
+      const settled = drainPromise.then(
+        () => "settled" as const,
+        () => "settled" as const,
+      )
+      const outcome = await Promise.race([settled, timeout])
+      globalThis.clearTimeout(handle)
+      log(
+        `private TLS startup drain outcome=${outcome} elapsedMs=${clock() - startedAt} proven=${proven.size} pending=${proofRetries.size}`,
+      )
+      return outcome
     },
     shutdown(): PromiseResult<void> {
       if (shutdownPromise !== undefined) return shutdownPromise

@@ -454,4 +454,88 @@ describe("projectRegistryDaemonPrivateTls lifecycle", () => {
     expect(queueR.data.status().enrolled).toEqual(["api.other.wonder1.de", "api.preview.wonder1.de"])
     await queueR.data.shutdown()
   })
+
+  test("startup settle returns only after the start drain published its proofs to the gate", async () => {
+    const gate = projectPrivateTlsGateStateCreate()
+    const queueR = projectRegistryDaemonPrivateTlsCreate({
+      enabled: true,
+      credentialResolve: async () => createResult("leo-token"),
+      trustedProbe: async () => {
+        await new Promise<void>((resolve) => globalThis.setTimeout(resolve, 5))
+        return createResult("trusted")
+      },
+      gateState: gate,
+      repositoryProjectsCurrent: async () => createResult([project("app", ["checkout.wonder1.de"])]),
+      logger: () => {},
+      timer: timerCreate().timer,
+    })
+    if (!queueR.success) throw new Error("setup failed")
+    expect(queueR.data.start().success).toBe(true)
+    expect(await queueR.data.startupSettle(5_000)).toBe("settled")
+    expect(gate.current().proven).toEqual(["checkout.wonder1.de"])
+    await queueR.data.shutdown()
+  })
+
+  test("startup settle gives up after its bound when a probe hangs", async () => {
+    let release: () => void = () => {}
+    const queueR = projectRegistryDaemonPrivateTlsCreate({
+      enabled: true,
+      credentialResolve: async () => createResult("leo-token"),
+      trustedProbe: () =>
+        new Promise((resolve) => {
+          release = () => resolve(createResult("trusted"))
+        }),
+      gateState: projectPrivateTlsGateStateCreate(),
+      repositoryProjectsCurrent: async () => createResult([project("app", ["checkout.wonder1.de"])]),
+      logger: () => {},
+      timer: timerCreate().timer,
+    })
+    if (!queueR.success) throw new Error("setup failed")
+    expect(queueR.data.start().success).toBe(true)
+    expect(await queueR.data.startupSettle(10)).toBe("timeout")
+    release()
+    await queueR.data.shutdown()
+  })
+
+  test("signals a gate change only when a drain changes the published names", async () => {
+    let now = 5_000_000
+    let trusted = false
+    let changes = 0
+    const timer = timerCreate()
+    const projects = [project("app", ["checkout.wonder1.de"])]
+    const queueR = projectRegistryDaemonPrivateTlsCreate({
+      enabled: true,
+      credentialResolve: async () => createResult("leo-token"),
+      trustedProbe: async () => (trusted ? createResult("trusted") : createResultError("probe", "connection failed")),
+      gateState: projectPrivateTlsGateStateCreate(),
+      gateChange: () => {
+        changes += 1
+      },
+      repositoryProjectsCurrent: async () => createResult(projects),
+      clock: () => now,
+      logger: () => {},
+      timer: timer.timer,
+    })
+    if (!queueR.success) throw new Error("setup failed")
+    expect(queueR.data.start().success).toBe(true)
+    await settle()
+    // Wildcard coverage alone changes the rendered TLS automation.
+    expect(changes).toBe(1)
+
+    now += 2_001
+    timer.tick()
+    await settle()
+    expect(changes).toBe(1)
+
+    trusted = true
+    now += 4_001
+    timer.tick()
+    await settle()
+    expect(changes).toBe(2)
+
+    queueR.data.projectEditAfterPersistence(projects[0]!, projects[0]!)
+    await settle()
+    expect(changes).toBe(2)
+    await queueR.data.shutdown()
+  })
 })

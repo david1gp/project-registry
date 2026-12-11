@@ -219,6 +219,9 @@ function serverStop(server: ProjectRegistryDaemonServer): Promise<void> {
 
 const devLeaseReapIntervalMs = 60_000
 
+/** Bound on waiting for the start drain's trust proofs before the first Caddy load; probes can hang. */
+const privateTlsStartupSettleMaxWaitMs = 20_000
+
 function timerHandleUnref(handle: unknown): void {
   try {
     const candidate = handle as { unref?: unknown }
@@ -494,6 +497,11 @@ export function projectRegistryDaemonCreate(options: ProjectRegistryDaemonOption
     credentialResolve: cloudflareZoneCredentialsR.data.tokenResolve,
     ...(privateTlsProbe === undefined ? {} : { trustedProbe: privateTlsProbe }),
     ...(privateTlsGateStateOption === undefined ? {} : { gateState: privateTlsGateStateOption }),
+    gateChange: () => {
+      // Before Caddy startup the startup trigger reads the gate itself; afterwards a gate change regenerates.
+      if (!caddyStarted || (state !== "starting" && state !== "running")) return
+      void caddyApplication.projectChange().catch(() => undefined)
+    },
     repositoryProjectsCurrent: async () => {
       const snapshotR = await repository.read()
       return snapshotR.success ? createResult(snapshotR.data.projects) : snapshotR
@@ -1801,6 +1809,11 @@ export function projectRegistryDaemonCreate(options: ProjectRegistryDaemonOption
           // Fall through: the registry must serve even with a stale sidecar.
         }
       }
+      if (state !== "starting") return startupFailure("daemon shutdown started")
+
+      // Private TLS proof lives in memory: generating the private Caddy config before the start drain
+      // proves the live hosts would withhold their routes and trip the route-drop guard on every restart.
+      await privateTls.startupSettle(privateTlsStartupSettleMaxWaitMs)
       if (state !== "starting") return startupFailure("daemon shutdown started")
 
       caddyStartAttempted = true
