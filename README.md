@@ -283,6 +283,50 @@ const updatedR = await credentialsR.data.tokenSet(owner, token)
 Only the privileged daemon should construct this factory and call `tokenSet`; normal users should use the authenticated
 CLI or API. Updating a token does not immediately reconcile DNS. The next DNS operation reads the updated owner file.
 
+## Tailscale-only zone guard
+
+Guarded zones (`PROJECT_REGISTRY_ZONE_GUARD_ZONES`, default `wonder1.de`) are reachable only over Tailscale: no public
+Cloudflare record, no host matcher in the public Caddy, and no registry row that serves them publicly.
+
+- **Row migration.** On every daemon start, rows with a route (enabled or disabled) that serves a guarded-zone host with
+  `networkVisibility: public` or unset are rewritten to `private` in one history commit (actor
+  `project-registryd:zone-guard`), logged as `zone guard migration outcome=privatized owner=… project=… hostnames=…`.
+  The migration is idempotent; compliant rows are never rewritten.
+- **Audit.** `project-registry zone audit <zone> [--fix] [--json]` (CLI → `GET`/`POST /api/v1/zones/{zone}/audit`, Unix
+  socket only) runs inside the daemon over all owners' rows. Only socket users listed in
+  `PROJECT_REGISTRY_ZONE_GUARD_OPERATORS` may call it (`403 zones.forbidden` otherwise); a zone that is not guarded
+  returns `404 zones.not-guarded`; an unreadable Cloudflare zone, repository or public Caddy admin returns
+  `503 zones.unavailable` (fail closed).
+
+Every Cloudflare record of the zone is classified, first match wins:
+
+| Classification     | Rule                                                                                              |
+|--------------------|---------------------------------------------------------------------------------------------------|
+| `report-only`      | hostname in `PROJECT_REGISTRY_ZONE_GUARD_REPORT_ONLY_HOSTS`; reported, never deleted               |
+| `allowed`          | hostname in `PROJECT_REGISTRY_ZONE_GUARD_ALLOWED_HOSTS`; CNAME to `*.r2.dev` (R2 custom domain); TXT/MX/CAA/NS/SRV on the apex; TXT on a `_`-label (ACME/DMARC/DKIM) |
+| `violation`        | other non-address records; Cloudflare tunnel CNAMEs; proxied records; a private row's record pointing to a public IP |
+| `registry-private` | registry-tracked, unproxied A/AAAA of a private row pointing to a non-public (tailnet/RFC 1918) address |
+| `violation`        | everything else (untracked A/AAAA/CNAME, records for public rows)                                 |
+
+In addition, each enabled public (or unset) registry route serving a zone host and each zone host matcher in the live
+public Caddy config (`caddyInstances.public.adminUrl`, else `PROJECT_REGISTRY_CADDY_ADMIN_URL`) is a `violation`.
+
+`--fix` sets those rows private (same migration as above), deletes violating Cloudflare records (each is re-verified
+unchanged before `DELETE`; `allowed`/`report-only`/`registry-private` are never touched), regenerates Caddy when the
+public Caddy served zone hosts, then re-audits. Every correction is logged (`zone guard fix outcome=…`).
+
+Output: a table by default; `--json` prints `{ "success": true, "data": { zone, fix, violations, fixed, reportOnly,
+allowed, registryPrivate, errors } }`, where `violations` are the ones that remain (after `--fix`: could not be fixed)
+and `errors` lists failed corrections.
+
+Exit codes: `0` no violations remain · `1` audit, authorization or daemon failure · `2` usage error · `3` violations
+remain.
+
+```bash
+project-registry zone audit wonder1.de --json        # read-only
+project-registry zone audit wonder1.de --fix --json  # correct, then re-audit
+```
+
 ## One-time managed systemd unit rename
 
 After deploying the daemon version that prepares marked replacement units, run the migration on the host as root. The default is read-only and shows snapshots and unpaired units:

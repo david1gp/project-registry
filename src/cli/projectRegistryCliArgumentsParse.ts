@@ -18,6 +18,7 @@ const projectNameRequirement =
 const projectNameHint = "Use a name such as 'my-project'."
 const ownerPattern = /^[A-Za-z_][A-Za-z0-9_.-]*\$?$/
 const serviceIdPattern = /^[a-z0-9][a-z0-9-]*$/
+const zonePattern = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/
 const maximumAccessLogLimit = 1_000
 const maximumAccessLogCursorLength = 4_096
 const cloudflareTokenArgumentsError = "Cloudflare token command arguments are invalid."
@@ -115,6 +116,7 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
   let apply = false
   let all = false
   let force = false
+  let fix = false
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index]!
@@ -155,6 +157,7 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
       "--apply",
       "--all",
       "--force",
+      "--fix",
     ]
     // svc-only short/follow flags stay unknown everywhere else.
     const svcOnly = argument === "--follow" || argument === "-f" || argument === "-n" || argument.startsWith("-n=")
@@ -169,6 +172,7 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
       if (argument === "--apply") apply = true
       if (argument === "--all") all = true
       if (argument === "--force") force = true
+      if (argument === "--fix") fix = true
       continue
     }
 
@@ -613,6 +617,22 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
   const hasHttp = booleans.has("--http")
 
   if (force && subject !== "regenerate") return createResultError(op, "Option --force is only valid with regenerate.")
+  if (fix && !(subject === "zone" && action === "audit"))
+    return createResultError(op, "Option --fix is only valid with zone audit.")
+  if (subject === "zone") {
+    if (
+      action !== "audit" ||
+      value === undefined ||
+      !zonePattern.test(value.toLowerCase()) ||
+      extra.length !== 0 ||
+      limit !== undefined ||
+      hasMutationOptions ||
+      hasAccessLogOptions ||
+      hasHttp
+    )
+      return createResultError(op, "Usage: zone audit <zone> [--fix] [--json].")
+    return createResult({ command: { kind: "zone-audit", zone: value.toLowerCase(), fix }, json, socket })
+  }
   if ((toOwner !== undefined || sourcePathRewrite !== undefined) && !(subject === "project" && action === "move"))
     return createResultError(op, "Move options require project move.")
   if (subject === "project" && action === "move") {

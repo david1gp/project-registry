@@ -74,6 +74,7 @@ export type ProjectRegistryCliInvocation = {
     | { kind: "config"; selector?: string }
     | { kind: "regenerate"; force?: boolean }
     | { kind: "status" }
+    | { kind: "zone-audit"; zone: string; fix: boolean }
     | { kind: "tailscale-split-dns-rollback"; owner?: string; stateFile?: string; stateDir?: string }
   json: boolean
   socket?: string

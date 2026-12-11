@@ -24,6 +24,7 @@ Commands:
   config [selector]
   regenerate [--force]    Reapply Caddy config; --force bypasses the route-drop guard
   status
+  zone audit <zone> [--fix]  Audit a Tailscale-only zone (Cloudflare, registry rows, public Caddy)
   version             Show deployed backend and local CLI/library versions
   user default-domain get
   user default-domain set <domain>
@@ -121,6 +122,15 @@ Split-DNS rollback (local admin command, no daemon round-trip):
                               refuses on tailnet mismatch or externally changed entries.
                               Auth from TAILSCALE_TAILNET and TAILSCALE_API_KEY
                               (or TAILSCALE_ACCESS_TOKEN); optional TAILSCALE_API_BASE.
+
+Tailscale-only zone guard (zone guard operators only; zones from PROJECT_REGISTRY_ZONE_GUARD_ZONES):
+  zone audit <zone>          Classify every Cloudflare record of the zone (registry-private, allowed,
+                              report-only, violation), every registry row serving a zone host publicly,
+                              and every zone host matcher of the live public Caddy. Read-only.
+  zone audit <zone> --fix    Delete violating Cloudflare records (never allowed/report-only), set public
+                              registry rows private, regenerate Caddy, then re-audit.
+                              Exit codes: 0 no violations remain, 1 audit or daemon failure,
+                              2 usage error, 3 violations remain (after --fix: could not be fixed).
 
 Shared-root permissions (local command, no daemon round-trip):
   perms [project] [--apply]

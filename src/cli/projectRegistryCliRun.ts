@@ -14,6 +14,8 @@ import { projectPrivateOnlyDomainIs } from "../project/projectPrivateOnlyDomainI
 import { projectSchema } from "../project/projectSchema.js"
 import { projectRegistryVersionMetadataRender } from "../projectRegistryVersionMetadataRender.js"
 import type { TailscaleSplitDnsFetch } from "../tailscale/TailscaleSplitDnsFetch.js"
+import { zoneAuditRender } from "../zone-guard/zoneAuditRender.js"
+import { zoneAuditSchema } from "../zone-guard/zoneAuditSchema.js"
 import { docsLogicalPagePathResolve } from "./docsLogicalPagePath.js"
 import { docsOwnerConfigResolve } from "./docsOwnerConfigResolve.js"
 import type { ProjectRegistryCliCaddyOptions } from "./ProjectRegistryCliCaddyOptions.js"
@@ -773,6 +775,32 @@ export async function projectRegistryCliRun(args: readonly string[], options: Cl
   if (!socketR.success) {
     errorWrite({ ...socketR, code: "cli.socket" }, invocation.json, writeError)
     return 1
+  }
+  if (invocation.command.kind === "zone-audit") {
+    const command = invocation.command
+    const responseR = await projectRegistryCliRequest(
+      socketR.data,
+      `/api/v1/zones/${encodeURIComponent(command.zone)}/audit`,
+      { method: command.fix ? "POST" : "GET" },
+      options.requestFetch ?? fetch,
+    )
+    if (!responseR.success) {
+      errorWrite(responseR, invocation.json, writeError)
+      return 1
+    }
+    const auditR = a.safeParse(zoneAuditSchema, responseR.data)
+    if (!auditR.success) {
+      errorWrite(
+        { ...createResultError("projectRegistryCliRun", "zone audit response is invalid"), code: "cli.protocol" },
+        invocation.json,
+        writeError,
+      )
+      return 1
+    }
+    writeOut(
+      invocation.json ? `${JSON.stringify({ success: true, data: auditR.output })}\n` : zoneAuditRender(auditR.output),
+    )
+    return auditR.output.violations.length > 0 ? 3 : 0
   }
   if (invocation.command.kind === "svc" && invocation.command.verb === "logs") {
     const command = invocation.command
