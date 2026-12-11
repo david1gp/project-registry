@@ -1827,13 +1827,6 @@ export function projectRegistryDaemonCreate(options: ProjectRegistryDaemonOption
       await wikiSync.startup()
       if (state !== "starting") return startupFailure("daemon shutdown started")
 
-      // Managed services converge once at start (enabling+starting every
-      // autostart unit); failures are logged per unit and never fail startup.
-      if (config.services.enabled) {
-        await managedServices.reconcile(true).catch(() => undefined)
-        if (state !== "starting") return startupFailure("daemon shutdown started")
-      }
-
       try {
         userRefreshHandle = timer.setInterval(() => {
           if (state === "running") void refreshSockets()
@@ -1861,6 +1854,10 @@ export function projectRegistryDaemonCreate(options: ProjectRegistryDaemonOption
       }
       if (state !== "starting") return startupFailure("daemon shutdown started")
       state = "running"
+      // Managed services converge once at start (enabling+starting every autostart unit) in the
+      // background: one systemctl call per unit takes ~45s on wonder1 and is not part of readiness.
+      // The reconcile queue coalesces later requests behind it; failures are logged per unit.
+      if (config.services.enabled) void managedServices.reconcile(true).catch(() => undefined)
       // Rows serving a guarded (Tailscale-only) zone publicly are migrated to
       // private in the background (idempotent, logged per row); Caddy then
       // reapplies. A failure is logged and never affects the running daemon.
