@@ -15,6 +15,7 @@ import { projectDocsPublicationStoreCreate } from "../docs/projectDocsPublicatio
 import { managedServiceFilesystemDefault } from "../managed-service/managedServiceFilesystemDefault.js"
 import { managedServiceLogStreamerDefault } from "../managed-service/managedServiceLogStreamerDefault.js"
 import { managedServicesCreate } from "../managed-service/managedServicesCreate.js"
+import type { Project } from "../project/Project.js"
 import type { ProjectRepository } from "../project-store/ProjectRepository.js"
 import { sessionActorResolve } from "../session/sessionActorResolve.js"
 import { sessionRequestResolve } from "../session/sessionRequestResolve.js"
@@ -54,6 +55,7 @@ import { projectRegistryDaemonServerDefault } from "./projectRegistryDaemonServe
 import { projectRegistryDaemonServerIpCreate } from "./projectRegistryDaemonServerIpCreate.js"
 import { projectRegistryDaemonServerIpFilesystemDefault } from "./projectRegistryDaemonServerIpFilesystemDefault.js"
 import { projectRegistryDaemonSignalsDefault } from "./projectRegistryDaemonSignalsDefault.js"
+import { projectRegistryDaemonZoneGuardCreate } from "./projectRegistryDaemonZoneGuardCreate.js"
 import { projectRegistryGroupMembersResolve } from "./projectRegistryGroupMembersResolve.js"
 import { projectRegistryWikiSyncCreate } from "./projectRegistryWikiSyncCreate.js"
 
@@ -1467,6 +1469,43 @@ export function projectRegistryDaemonCreate(options: ProjectRegistryDaemonOption
       },
     })
   }
+  function projectEditAfterPersistence(previous: Project, project: Project): void {
+    managedServicesSchedule()
+    try {
+      cloudflareDns.projectEditAfterPersistence(previous, project)
+    } catch {
+      // Post-persistence integrations must not fail the mutation or skip Wiki sync.
+    }
+    try {
+      privateDns.projectEditAfterPersistence(previous, project)
+    } catch {
+      // Post-persistence integrations must not fail the mutation or skip Wiki sync.
+    }
+    try {
+      privateTls.projectEditAfterPersistence(previous, project)
+    } catch {
+      // Post-persistence integrations must not fail the mutation or skip Wiki sync.
+    }
+    if (wikiSyncEnabled) {
+      try {
+        wikiSync.projectEditAfterPersistence(previous, project)
+      } catch {
+        // Wiki sync scheduling must not fail the mutation.
+      }
+    }
+  }
+  const zoneGuard = projectRegistryDaemonZoneGuardCreate({
+    config: config.zoneGuard,
+    repository: guardedRepository,
+    trackingRead: () => cloudflareDnsTrackingR.data.read(),
+    tokenResolve: cloudflareZoneCredentialsR.data.tokenResolve,
+    publicCaddyAdminUrl: config.caddyInstances?.public?.adminUrl ?? config.caddyAdminUrl,
+    caddyApplication,
+    projectEditAfterPersistence,
+    timeoutMs: config.loadTimeoutMs,
+    ...(serverIpLoggerOption === undefined ? {} : { logger: serverIpLoggerOption }),
+    ...(cloudflareDnsFetchOption === undefined ? {} : { cloudflareFetch: cloudflareDnsFetchOption }),
+  })
   const handler =
     requestHandlerOption ??
     projectRegistryApiHandlerCreate({
@@ -1559,31 +1598,8 @@ export function projectRegistryDaemonCreate(options: ProjectRegistryDaemonOption
             },
           }
         : {}),
-      projectEditAfterPersistence: (previous, project) => {
-        managedServicesSchedule()
-        try {
-          cloudflareDns.projectEditAfterPersistence(previous, project)
-        } catch {
-          // Post-persistence integrations must not fail the mutation or skip Wiki sync.
-        }
-        try {
-          privateDns.projectEditAfterPersistence(previous, project)
-        } catch {
-          // Post-persistence integrations must not fail the mutation or skip Wiki sync.
-        }
-        try {
-          privateTls.projectEditAfterPersistence(previous, project)
-        } catch {
-          // Post-persistence integrations must not fail the mutation or skip Wiki sync.
-        }
-        if (wikiSyncEnabled) {
-          try {
-            wikiSync.projectEditAfterPersistence(previous, project)
-          } catch {
-            // Wiki sync scheduling must not fail the mutation.
-          }
-        }
-      },
+      projectEditAfterPersistence,
+      zoneGuard,
       projectDeleteAfterPersistence: (project) => {
         managedServicesSchedule()
         cloudflareDns.projectDeleteAfterPersistence(project)
@@ -1832,6 +1848,15 @@ export function projectRegistryDaemonCreate(options: ProjectRegistryDaemonOption
       }
       if (state !== "starting") return startupFailure("daemon shutdown started")
       state = "running"
+      // Rows serving a guarded (Tailscale-only) zone publicly are migrated to
+      // private in the background (idempotent, logged per row); Caddy then
+      // reapplies. A failure is logged and never affects the running daemon.
+      void zoneGuard
+        .migrate("project-registryd:zone-guard")
+        .then(async (migrationR) => {
+          if (migrationR.success && migrationR.data.length > 0) await caddyApplication.projectChange()
+        })
+        .catch(() => undefined)
       return createResult(undefined)
     } catch {
       return startupFailure("daemon startup failed")

@@ -259,6 +259,36 @@ const privateDnsSchema = a.strictObject({
   publicPassthroughs: a.optional(grandfatheredHostnamesSchema, []),
 })
 
+const zoneGuardHostnameSchema = a.pipe(
+  a.string(),
+  a.trim(),
+  a.toLowerCase(),
+  a.regex(
+    /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/,
+    "zone guard hostname is invalid",
+  ),
+)
+
+const zoneGuardHostnamesSchema = a.pipe(
+  a.array(zoneGuardHostnameSchema),
+  a.transform((values) => [...new Set(values)]),
+)
+
+// Tailscale-only zone guard: zones whose hosts are never public, plus the
+// public exceptions `zone audit` accepts (allowed) or only reports.
+const zoneGuardSchema = a.strictObject({
+  zones: a.optional(zoneGuardHostnamesSchema, ["wonder1.de"]),
+  allowedHostnames: a.optional(zoneGuardHostnamesSchema, []),
+  reportOnlyHostnames: a.optional(zoneGuardHostnamesSchema, []),
+  operators: a.optional(
+    a.pipe(
+      a.array(usernameSchema),
+      a.transform((values) => [...new Set(values)]),
+    ),
+    [],
+  ),
+})
+
 export const projectRegistryDaemonConfigSchema = a.strictObject({
   mode: a.optional(a.picklist(["root", "user"]), "root"),
   localDomains: a.optional(localDomainsOptionsSchema),
@@ -323,4 +353,5 @@ export const projectRegistryDaemonConfigSchema = a.strictObject({
   privateDns: a.optional(privateDnsSchema, { enabled: false }),
   dev: a.optional(devSchema, { enabled: false }),
   services: a.optional(servicesSchema, { enabled: false }),
+  zoneGuard: a.optional(zoneGuardSchema, {}),
 })

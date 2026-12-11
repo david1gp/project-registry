@@ -62,6 +62,7 @@ import type { ProjectRegistryDaemonCloudflareCredentials } from "../runtime/Proj
 import type { ProjectRegistryDaemonRequestContext } from "../runtime/ProjectRegistryDaemonRequestContext.js"
 import type { ProjectRegistryDaemonRequestHandler } from "../runtime/ProjectRegistryDaemonRequestHandler.js"
 import type { ProjectRegistryDaemonSocketAccessResolve } from "../runtime/ProjectRegistryDaemonSocketAccessResolve.js"
+import type { ProjectRegistryDaemonZoneGuard } from "../runtime/ProjectRegistryDaemonZoneGuard.js"
 import type { ProjectRegistryDaemonCloudflareDnsStatus } from "../runtime/projectRegistryDaemonCloudflareDnsStatusSchema.js"
 import type { ProjectRegistryDaemonPrivateDnsStatus } from "../runtime/projectRegistryDaemonPrivateDnsStatusSchema.js"
 import type { ProjectRegistryDaemonPrivateTlsStatus } from "../runtime/projectRegistryDaemonPrivateTlsStatusSchema.js"
@@ -105,6 +106,7 @@ type ApiHandlerOptions = {
   projectEditAfterPersistence?: (previous: Project, project: Project) => void
   projectDeleteAfterPersistence?: (project: Project) => void
   projectOrganizeAfterPersistence?: () => void
+  zoneGuard?: Pick<ProjectRegistryDaemonZoneGuard, "audit">
 }
 
 type ApiRoute =
@@ -131,6 +133,7 @@ type ApiRoute =
   | { kind: "dev-up"; legacy: false; owner: string }
   | { kind: "dev-down"; legacy: false; owner: string; name: string }
   | { kind: "managed-service"; legacy: false; name: string; verb: "status" | "logs" | ManagedServiceActionName }
+  | { kind: "zone-audit"; legacy: false; zone: string }
 
 type ManagedServiceActionName = "start" | "stop" | "restart" | "enable" | "disable"
 
@@ -178,6 +181,9 @@ const apiFailureStatus: Record<string, number> = {
   "projects.revision-conflict": 409,
   "request.invalid": 400,
   "route-check.service-not-found": 404,
+  "zones.forbidden": 403,
+  "zones.not-guarded": 404,
+  "zones.unavailable": 503,
 }
 
 const responseHeaders = { "cache-control": "no-store", "content-type": "application/json" }
@@ -187,6 +193,7 @@ const socketAuthenticationHint =
 const ownerPattern = /^[A-Za-z_][A-Za-z0-9_.-]*\$?$/
 const projectNamePattern = /^[a-z0-9][a-z0-9-]*$/
 const serviceIdPattern = /^[a-z0-9][a-z0-9-]*$/
+const zonePattern = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/
 const maximumCloudflareTokenLength = 8_192
 const maximumCloudflareTokenRequestBytes = 16_384
 
@@ -278,6 +285,13 @@ function routeParse(path: string, method: string): ApiRoute | undefined {
     const owner = segmentDecode(versionedCloudflareToken[1]!, ownerPattern)
     if (owner === undefined) return undefined
     return { kind: "cloudflare-token", legacy: false, owner }
+  }
+
+  const zoneAudit = path.match(/^\/api\/v1\/zones\/([^/]+)\/audit$/)
+  if (zoneAudit !== null) {
+    const zone = segmentDecode(zoneAudit[1]!, zonePattern)
+    if (zone === undefined) return undefined
+    return { kind: "zone-audit", legacy: false, zone }
   }
 
   const managedService = path.match(/^\/api\/v1\/services\/([^/]+)\/(status|logs|start|stop|restart|enable|disable)$/)
@@ -580,6 +594,7 @@ function routeMethods(route: ApiRoute): readonly string[] {
   if (route.kind === "dev-down") return ["DELETE"]
   if (route.kind === "managed-service") return route.verb === "status" || route.verb === "logs" ? ["GET"] : ["POST"]
   if (route.kind === "regenerate") return ["POST"]
+  if (route.kind === "zone-audit") return ["GET", "POST"]
   return ["GET"]
 }
 
@@ -1035,7 +1050,7 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
         legacy,
       )
     }
-    if (route.kind === "self-access-logs" && context.transport !== "unix") {
+    if ((route.kind === "self-access-logs" || route.kind === "zone-audit") && context.transport !== "unix") {
       return errorResponse(
         { code: "api.not-found", message: "The route was not found.", op: "projectRegistryApiHandle", status: 404 },
         false,
@@ -1588,6 +1603,33 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
       })
       if (!mutationR.success) return resultErrorResponse(mutationR, false, "projects")
       return successResponse(mutationR.data)
+    }
+
+    if (route.kind === "zone-audit") {
+      if (options.zoneGuard === undefined) {
+        return errorResponse(
+          {
+            code: "zones.unavailable",
+            message: "Zone guard is unavailable.",
+            op: "projectRegistryApiZoneAudit",
+            status: 503,
+          },
+          false,
+        )
+      }
+      const auditR = await options.zoneGuard.audit({ zone: route.zone, fix: request.method === "POST", username })
+      if (!auditR.success) {
+        const code = auditR.code
+        const status = code === undefined ? undefined : apiFailureStatus[code]
+        if (code === undefined || status === undefined || !code.startsWith("zones.")) {
+          return resultErrorResponse(auditR, false, "caddy")
+        }
+        return errorResponse(
+          { code, message: auditR.errorMessage, op: auditR.op, status, retryable: code === "zones.unavailable" },
+          false,
+        )
+      }
+      return successResponse(auditR.data)
     }
 
     if (route.kind === "regenerate") {

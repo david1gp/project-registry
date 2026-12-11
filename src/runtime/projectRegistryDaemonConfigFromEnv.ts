@@ -22,6 +22,21 @@ function environmentBoolean(environment: Environment, name: string): boolean | u
   return undefined
 }
 
+function environmentList<K extends string>(
+  environment: Environment,
+  name: string,
+  key: K,
+): Partial<Record<K, string[]>> {
+  const value = environment[name]?.trim()
+  if (value === undefined || value === "") return {}
+  return {
+    [key]: value
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter(Boolean),
+  } as Partial<Record<K, string[]>>
+}
+
 function environmentTrimmed<K extends string>(
   environment: Environment,
   name: string,
@@ -119,6 +134,10 @@ export function projectRegistryDaemonConfigFromEnv(
       "PROJECT_REGISTRY_PRIVATE_DNS_GRANDFATHERED_HOSTS",
       "PROJECT_REGISTRY_PRIVATE_DNS_WILDCARD_ZONES",
       "PROJECT_REGISTRY_PRIVATE_DNS_PUBLIC_PASSTHROUGHS",
+      "PROJECT_REGISTRY_ZONE_GUARD_ZONES",
+      "PROJECT_REGISTRY_ZONE_GUARD_ALLOWED_HOSTS",
+      "PROJECT_REGISTRY_ZONE_GUARD_REPORT_ONLY_HOSTS",
+      "PROJECT_REGISTRY_ZONE_GUARD_OPERATORS",
     ]
     for (const name of names) {
       const value = values[name]
@@ -477,6 +496,12 @@ export function projectRegistryDaemonConfigFromEnv(
             ? { credentialsDirectory: `${configDirectory}/project-registry/tailscale` }
             : {}
           : { credentialsDirectory: values.PROJECT_REGISTRY_PRIVATE_DNS_CREDENTIALS_DIR?.trim() }),
+      },
+      zoneGuard: {
+        ...environmentList(values, "PROJECT_REGISTRY_ZONE_GUARD_ZONES", "zones"),
+        ...environmentList(values, "PROJECT_REGISTRY_ZONE_GUARD_ALLOWED_HOSTS", "allowedHostnames"),
+        ...environmentList(values, "PROJECT_REGISTRY_ZONE_GUARD_REPORT_ONLY_HOSTS", "reportOnlyHostnames"),
+        ...environmentList(values, "PROJECT_REGISTRY_ZONE_GUARD_OPERATORS", "operators"),
       },
     })
   } catch (error) {

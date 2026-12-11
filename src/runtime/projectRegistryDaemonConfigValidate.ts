@@ -156,6 +156,12 @@ export function projectRegistryDaemonConfigValidate(input: unknown): Result<Proj
       webListener: { ...parsed.output.webListener },
       cloudflareDns: { ...parsed.output.cloudflareDns },
       privateDns: { ...parsed.output.privateDns, upstreamResolvers: [...parsed.output.privateDns.upstreamResolvers] },
+      zoneGuard: {
+        zones: [...parsed.output.zoneGuard.zones],
+        allowedHostnames: [...parsed.output.zoneGuard.allowedHostnames],
+        reportOnlyHostnames: [...parsed.output.zoneGuard.reportOnlyHostnames],
+        operators: [...parsed.output.zoneGuard.operators],
+      },
     })
   } catch (error) {
     return createResultError(op, error instanceof Error ? error.message : "invalid daemon configuration")

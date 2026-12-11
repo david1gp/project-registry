@@ -4,6 +4,7 @@ import type { DevRoot } from "../dev/DevRoot.js"
 import type { LocalDomainsOptions } from "../local-domains/localDomainsOptionsSchema.js"
 import type { ManagedServiceConfig } from "../managed-service/ManagedServiceConfig.js"
 import type { ProjectPortRange } from "../project/projectPortNext.js"
+import type { ZoneGuardConfig } from "../zone-guard/ZoneGuardConfig.js"
 
 export type ProjectRegistryDaemonConfig = {
   mode: "root" | "user"
@@ -81,4 +82,5 @@ export type ProjectRegistryDaemonConfig = {
     wildcardZones: string[]
     publicPassthroughs: string[]
   }
+  zoneGuard: ZoneGuardConfig
 }
