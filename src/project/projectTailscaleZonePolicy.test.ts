@@ -15,6 +15,7 @@ describe("projectTailscaleZonePolicy", () => {
       tim: ["wonder1.de"],
       mit: ["wonder1.de"],
       andres: ["wonder1.de"],
+      moses: ["wonder1.de"],
     })
   })
 })
