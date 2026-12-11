@@ -5,6 +5,26 @@ import {
 } from "./projectTailscalePrivateRoutesValidate.js"
 
 describe("projectTailscalePrivateRoutesValidate", () => {
+  test("rejects an explicit public route on a wonder1.de host for any owner", () => {
+    const input = { caddy: { domains: ["agency-skyline.wonder1.de"], networkVisibility: "public" } }
+    for (const owner of ["shared", "leo", "musa"]) {
+      const result = projectTailscalePrivateRoutesValidate(input, owner)
+      expect(result.success).toBe(false)
+      if (result.success) return
+      expect(result.errorMessage).toContain("must be private")
+    }
+  })
+
+  test("allows disabled public wonder1.de routes and unset visibility (defaulted later)", () => {
+    expect(
+      projectTailscalePrivateRoutesValidate(
+        { caddy: { domains: ["old.wonder1.de"], networkVisibility: "public", disabled: true } },
+        "shared",
+      ).success,
+    ).toBe(true)
+    expect(projectTailscalePrivateRoutesValidate({ caddy: { domains: ["old.wonder1.de"] } }, "musa").success).toBe(true)
+  })
+
   test("passes empty and malformed inputs", () => {
     expect(projectTailscalePrivateRoutesValidate(undefined, "leo").success).toBe(true)
     expect(projectTailscalePrivateRoutesValidate(null, "leo").success).toBe(true)

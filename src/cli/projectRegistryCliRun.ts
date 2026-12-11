@@ -10,6 +10,7 @@ import { projectLabelsSchema } from "../project/projectLabelsSchema.js"
 import { projectLocalCaddyEntries } from "../project/projectLocalCaddyEntries.js"
 import { projectMigrate } from "../project/projectMigrate.js"
 import { projectNetworkVisibilityDefault } from "../project/projectNetworkVisibilityDefault.js"
+import { projectPrivateOnlyDomainIs } from "../project/projectPrivateOnlyDomainIs.js"
 import { projectSchema } from "../project/projectSchema.js"
 import { projectRegistryVersionMetadataRender } from "../projectRegistryVersionMetadataRender.js"
 import type { TailscaleSplitDnsFetch } from "../tailscale/TailscaleSplitDnsFetch.js"
@@ -249,7 +250,9 @@ function projectCreateDefaults(
     name: command.name ?? basename(path),
     caddy: {
       docs: false,
-      networkVisibility: projectNetworkVisibilityDefault(owner),
+      networkVisibility: command.caddy.domains?.some((domain) => projectPrivateOnlyDomainIs(domain))
+        ? "private"
+        : projectNetworkVisibilityDefault(owner),
       ...command.caddy,
       ...(command.caddy.path === undefined ? { path } : {}),
     },

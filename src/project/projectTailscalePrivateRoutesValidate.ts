@@ -1,5 +1,6 @@
-import { createResult, type Result } from "#result"
+import { createResult, createResultErrorCode, type Result } from "#result"
 import { projectDomainNormalize } from "./projectDomainNormalize.js"
+import { projectPrivateOnlyDomainIs } from "./projectPrivateOnlyDomainIs.js"
 import { projectPrivateUpstreamValidate } from "./projectPrivateUpstreamValidate.js"
 import { projectTailscaleZoneClaimValidate } from "./projectTailscaleZonePolicy.js"
 
@@ -76,6 +77,16 @@ export function projectTailscalePrivateRoutesValidate(
   for (const route of tailscalePrivateRouteCollect(input)) {
     const caddy = route.caddy
     if (!caddy || typeof caddy !== "object" || Array.isArray(caddy)) continue
+    if (caddy.disabled !== true && caddy.networkVisibility === "public" && Array.isArray(caddy.domains)) {
+      const privateOnly = caddy.domains.find((domain) => projectPrivateOnlyDomainIs(domain))
+      if (privateOnly !== undefined) {
+        return createResultErrorCode(
+          op,
+          `domain "${String(privateOnly)}" must be private: hosts under wonder1.de are Tailscale-only and never public`,
+          "request.invalid",
+        )
+      }
+    }
     if (caddy.disabled === true || caddy.networkVisibility !== "private") continue
     if (Array.isArray(caddy.domains)) {
       for (const domain of caddy.domains) {

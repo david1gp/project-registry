@@ -1893,6 +1893,28 @@ describe("projectRegistryCliRun", () => {
     )
   })
 
+  test("defaults a wonder1.de create to private even for a public-default owner", async () => {
+    const bodies: unknown[] = []
+    const exitCode = await projectRegistryCliRun(
+      ["project", "create", "--name", "site", "--domain", "site.wonder1.de"],
+      {
+        environment: { USER: "musa" },
+        requestFetch: async (_input, init) => {
+          if (init?.method === "POST") {
+            bodies.push(typeof init.body === "string" ? JSON.parse(init.body) : undefined)
+            return Response.json({ success: true, data: mutation("create") }, { status: 201 })
+          }
+          return Response.json({ success: true, data: { projects: [], revision: "current" } })
+        },
+        stdout: () => {},
+      },
+    )
+    expect(exitCode).toBe(0)
+    expect(bodies).toEqual([
+      expect.objectContaining({ caddy: expect.objectContaining({ networkVisibility: "private" }) }),
+    ])
+  })
+
   test("defaults project create visibility by owner without overriding explicit flags", async () => {
     const bodies: Array<{ user: string; body?: unknown }> = []
     for (const user of ["musa", "leo"]) {

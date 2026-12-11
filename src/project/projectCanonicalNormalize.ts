@@ -7,6 +7,7 @@ import { projectDomainNormalize } from "./projectDomainNormalize.js"
 import { projectMigrate } from "./projectMigrate.js"
 import { projectNormalize } from "./projectNormalize.js"
 import { projectPortNext } from "./projectPortNext.js"
+import { projectPrivateOnlyVisibilityApply } from "./projectPrivateOnlyVisibilityApply.js"
 
 function canonicalInput(input: unknown): unknown {
   if (!input || typeof input !== "object" || Array.isArray(input)) return input
@@ -136,12 +137,12 @@ export function projectCanonicalNormalize(
       replacement: migrated.data,
     })
     if (!collisions.success) return { ...collisions, op }
-    return createResult(migrated.data)
+    return createResult(projectPrivateOnlyVisibilityApply(migrated.data))
   }
 
   const legacyR = projectNormalize(input, options)
   if (!legacyR.success) return { ...legacyR, op }
   const migrated = projectMigrate(legacyR.data)
   if (!migrated.success) return { ...migrated, op }
-  return createResult(migrated.data)
+  return createResult(projectPrivateOnlyVisibilityApply(migrated.data))
 }
