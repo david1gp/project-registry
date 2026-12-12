@@ -149,6 +149,7 @@ describe("projectRegistryDaemonConfigFromEnv dev flag", () => {
       PROJECT_REGISTRY_DEV_HEALTH_TIMEOUT_MS: "120000",
       PROJECT_REGISTRY_PRIVATE_DNS_WILDCARD_ZONES: "wonder1.de",
       PROJECT_REGISTRY_PRIVATE_DNS_PUBLIC_PASSTHROUGHS: "assets.coachingcompany.wonder1.de, demos-assets.wonder1.de",
+      PROJECT_REGISTRY_PRIVATE_DNS_STATIC_RECORDS: "Voices.wonder1.de = 100.119.226.10",
     })
     expect(result.success).toBe(true)
     if (!result.success) return
@@ -164,6 +165,7 @@ describe("projectRegistryDaemonConfigFromEnv dev flag", () => {
       "assets.coachingcompany.wonder1.de",
       "demos-assets.wonder1.de",
     ])
+    expect(result.data.privateDns.staticRecords).toEqual([{ hostname: "voices.wonder1.de", address: "100.119.226.10" }])
   })
 
   test("rejects malformed dev roots and wildcard zones outside the zone policy", () => {
@@ -172,6 +174,9 @@ describe("projectRegistryDaemonConfigFromEnv dev flag", () => {
       { PROJECT_REGISTRY_DEV_ROOTS: "projects:leo" },
       { PROJECT_REGISTRY_DEV_HEALTH_TIMEOUT_MS: "soon" },
       { PROJECT_REGISTRY_PRIVATE_DNS_WILDCARD_ZONES: "example.com" },
+      { PROJECT_REGISTRY_PRIVATE_DNS_STATIC_RECORDS: "voices.wonder1.de" },
+      { PROJECT_REGISTRY_PRIVATE_DNS_STATIC_RECORDS: "voices.wonder1.de=46.165.215.123" },
+      { PROJECT_REGISTRY_PRIVATE_DNS_STATIC_RECORDS: "voices.example.com=100.119.226.10" },
     ]) {
       const result = projectRegistryDaemonConfigFromEnv({
         PROJECT_REGISTRY_REPOSITORY_PATH: "/tmp/repo",

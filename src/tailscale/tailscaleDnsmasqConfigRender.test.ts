@@ -93,6 +93,42 @@ describe("tailscaleDnsmasqConfigRender", () => {
     expect(lines).toContain("host-record=a.wonder1.de,100.122.200.114")
   })
 
+  test("static records answer other tailnet machines; registry hostnames win and passthroughs yield", () => {
+    const result = tailscaleDnsmasqConfigRender({
+      nodeAddress: "100.122.200.114",
+      hostnames: ["a.wonder1.de"],
+      upstreamResolvers: ["1.1.1.1"],
+      publicPassthroughs: ["voices.wonder1.de"],
+      staticRecords: [
+        { hostname: "Voices.wonder1.de", address: "100.119.226.10" },
+        { hostname: "a.wonder1.de", address: "100.119.226.10" },
+      ],
+    })
+    expect(result.success).toBe(true)
+    if (!result.success) return
+    const lines = result.data.split("\n")
+    expect(lines).toContain("host-record=voices.wonder1.de,100.119.226.10")
+    expect(lines).toContain("local=/voices.wonder1.de/")
+    expect(lines).toContain("host-record=a.wonder1.de,100.122.200.114")
+    expect(lines).not.toContain("host-record=a.wonder1.de,100.119.226.10")
+    expect(lines).not.toContain("server=/voices.wonder1.de/1.1.1.1")
+  })
+
+  test("static records reject public addresses, wildcards, and conflicts", () => {
+    const base = { nodeAddress: "100.122.200.114", hostnames: [], upstreamResolvers: ["1.1.1.1"] }
+    for (const staticRecords of [
+      [{ hostname: "voices.wonder1.de", address: "46.165.215.123" }],
+      [{ hostname: "*.wonder1.de", address: "100.119.226.10" }],
+      [
+        { hostname: "voices.wonder1.de", address: "100.119.226.10" },
+        { hostname: "voices.wonder1.de", address: "100.119.226.11" },
+      ],
+      "voices.wonder1.de=100.119.226.10",
+    ]) {
+      expect(tailscaleDnsmasqConfigRender({ ...base, staticRecords }).success).toBe(false)
+    }
+  })
+
   test("wildcard zones reject wildcard, blank, and non-array input", () => {
     const base = { nodeAddress: "100.122.200.114", hostnames: ["a.wonder1.de"], upstreamResolvers: ["1.1.1.1"] }
     for (const wildcardZones of [["*.wonder1.de"], [""], ["de"], "wonder1.de"]) {

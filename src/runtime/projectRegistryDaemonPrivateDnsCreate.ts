@@ -9,6 +9,7 @@ import { projectDomainNormalize } from "../project/projectDomainNormalize.js"
 import type { ProjectKey } from "../project/projectKey.js"
 import { projectLocalCaddyEntries } from "../project/projectLocalCaddyEntries.js"
 import { projectTailscaleZoneClaimValidate, projectTailscaleZonePolicy } from "../project/projectTailscaleZonePolicy.js"
+import type { TailscaleDnsmasqStaticRecord } from "../tailscale/TailscaleDnsmasqStaticRecord.js"
 import type { TailscaleSplitDnsFetch } from "../tailscale/TailscaleSplitDnsFetch.js"
 import { tailscaleDnsmasqConfigRender } from "../tailscale/tailscaleDnsmasqConfigRender.js"
 import { tailscaleGrandfatheredHostnamesNormalize } from "../tailscale/tailscaleGrandfatheredHostnamesNormalize.js"
@@ -188,6 +189,8 @@ export function projectRegistryDaemonPrivateDnsCreate(options: {
   wildcardZones?: readonly string[]
   /** Exact public names outside the registry that always forward upstream. */
   publicPassthroughs?: readonly string[]
+  /** Exact names served by other tailnet machines, answered with their tailnet address. */
+  staticRecords?: readonly TailscaleDnsmasqStaticRecord[]
   tailnet: string
   nodeAddress: string
   apiBaseUrl?: string
@@ -300,6 +303,7 @@ export function projectRegistryDaemonPrivateDnsCreate(options: {
   const upstreamResolvers = [...options.upstreamResolvers]
   const wildcardZones = Array.isArray(options.wildcardZones) ? [...options.wildcardZones] : []
   const extraPassthroughs = Array.isArray(options.publicPassthroughs) ? [...options.publicPassthroughs] : []
+  const staticRecords = Array.isArray(options.staticRecords) ? [...options.staticRecords] : []
   const grandfatheredHostnames = new Set(
     tailscaleGrandfatheredHostnamesNormalize(options.grandfatheredHostnames ?? []) ?? [],
   )
@@ -757,6 +761,7 @@ export function projectRegistryDaemonPrivateDnsCreate(options: {
       upstreamResolvers,
       publicPassthroughs: publicPassthroughsForSnapshot(projects),
       ...(wildcardZones.length === 0 ? {} : { wildcardZones }),
+      ...(staticRecords.length === 0 ? {} : { staticRecords }),
     })
     if (!renderedR.success) {
       logEvent("resolver", "failure", { operation: "resolver-render", reason: renderedR.errorMessage })

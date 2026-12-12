@@ -435,6 +435,7 @@ describe("projectRegistryDaemonConfigFromEnv private DNS", () => {
       credentialsDirectory: "/etc/project-registry/tailscale-custom",
       wildcardZones: [],
       publicPassthroughs: [],
+      staticRecords: [],
     })
   })
 

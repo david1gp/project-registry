@@ -4,6 +4,7 @@ import type { DevRoot } from "../dev/DevRoot.js"
 import type { LocalDomainsOptions } from "../local-domains/localDomainsOptionsSchema.js"
 import type { ManagedServiceConfig } from "../managed-service/ManagedServiceConfig.js"
 import type { ProjectPortRange } from "../project/projectPortNext.js"
+import type { TailscaleDnsmasqStaticRecord } from "../tailscale/TailscaleDnsmasqStaticRecord.js"
 import type { ZoneGuardConfig } from "../zone-guard/ZoneGuardConfig.js"
 
 export type ProjectRegistryDaemonConfig = {
@@ -81,6 +82,7 @@ export type ProjectRegistryDaemonConfig = {
     credentialsDirectory: string
     wildcardZones: string[]
     publicPassthroughs: string[]
+    staticRecords: TailscaleDnsmasqStaticRecord[]
   }
   zoneGuard: ZoneGuardConfig
 }

@@ -134,6 +134,7 @@ export function projectRegistryDaemonConfigFromEnv(
       "PROJECT_REGISTRY_PRIVATE_DNS_GRANDFATHERED_HOSTS",
       "PROJECT_REGISTRY_PRIVATE_DNS_WILDCARD_ZONES",
       "PROJECT_REGISTRY_PRIVATE_DNS_PUBLIC_PASSTHROUGHS",
+      "PROJECT_REGISTRY_PRIVATE_DNS_STATIC_RECORDS",
       "PROJECT_REGISTRY_ZONE_GUARD_ZONES",
       "PROJECT_REGISTRY_ZONE_GUARD_ALLOWED_HOSTS",
       "PROJECT_REGISTRY_ZONE_GUARD_REPORT_ONLY_HOSTS",
@@ -315,6 +316,24 @@ export function projectRegistryDaemonConfigFromEnv(
             .map((hostname) => hostname.trim().toLowerCase())
             .filter(Boolean)
 
+    // `host=tailnet-ip` pairs, comma-separated (e.g. `voices.wonder1.de=100.119.226.10`).
+    const privateDnsStaticRecordsValue = values.PROJECT_REGISTRY_PRIVATE_DNS_STATIC_RECORDS?.trim()
+    let privateDnsStaticRecords: { hostname: string; address: string }[] | undefined
+    if (privateDnsStaticRecordsValue !== undefined && privateDnsStaticRecordsValue !== "") {
+      privateDnsStaticRecords = []
+      for (const entry of privateDnsStaticRecordsValue.split(",")) {
+        if (entry.trim() === "") continue
+        const [hostname, address, ...rest] = entry.split("=").map((part) => part.trim())
+        if (!hostname || !address || rest.length > 0) {
+          return createResultError(
+            op,
+            `PROJECT_REGISTRY_PRIVATE_DNS_STATIC_RECORDS entry ${JSON.stringify(entry)} must be host=address`,
+          )
+        }
+        privateDnsStaticRecords.push({ hostname: hostname.toLowerCase(), address })
+      }
+    }
+
     const privateDnsGrandfatheredValue = values.PROJECT_REGISTRY_PRIVATE_DNS_GRANDFATHERED_HOSTS?.trim()
     let privateDnsGrandfathered: string[] | undefined
     if (privateDnsGrandfatheredValue !== undefined && privateDnsGrandfatheredValue !== "") {
@@ -491,6 +510,7 @@ export function projectRegistryDaemonConfigFromEnv(
         ...(privateDnsGrandfathered === undefined ? {} : { grandfatheredHostnames: privateDnsGrandfathered }),
         ...(privateDnsWildcardZones === undefined ? {} : { wildcardZones: privateDnsWildcardZones }),
         ...(privateDnsPassthroughs === undefined ? {} : { publicPassthroughs: privateDnsPassthroughs }),
+        ...(privateDnsStaticRecords === undefined ? {} : { staticRecords: privateDnsStaticRecords }),
         ...(!values.PROJECT_REGISTRY_PRIVATE_DNS_CREDENTIALS_DIR?.trim()
           ? mode === "user" && configDirectory
             ? { credentialsDirectory: `${configDirectory}/project-registry/tailscale` }

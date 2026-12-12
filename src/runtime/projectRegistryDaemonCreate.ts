@@ -406,6 +406,7 @@ export function projectRegistryDaemonCreate(options: ProjectRegistryDaemonOption
     grandfatheredHostnames: config.privateDns.grandfatheredHostnames,
     wildcardZones: config.privateDns.wildcardZones,
     publicPassthroughs: config.privateDns.publicPassthroughs,
+    staticRecords: config.privateDns.staticRecords,
     tailnet: config.privateDns.tailnet ?? "",
     nodeAddress: config.privateDns.nodeAddress ?? "",
     apiBaseUrl: config.privateDns.apiBaseUrl,

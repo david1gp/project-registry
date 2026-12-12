@@ -5,7 +5,9 @@ import { caddyConfigOptionsSchema } from "../caddy/caddyConfigOptionsSchema.js"
 import { caddyInstanceConfigSchema } from "../caddy/caddyInstanceConfigSchema.js"
 import { localDomainsOptionsSchema } from "../local-domains/localDomainsOptionsSchema.js"
 import { projectTailscaleZonePolicy } from "../project/projectTailscaleZonePolicy.js"
+import { tailscaleAddressIsTailnet } from "../tailscale/tailscaleAddressIsTailnet.js"
 import { tailscaleGrandfatheredHostnamesNormalize } from "../tailscale/tailscaleGrandfatheredHostnamesNormalize.js"
+import { tailscaleHostnameNormalize } from "../tailscale/tailscaleHostnameNormalize.js"
 
 const loopbackHostnameSchema = a.union([a.literal("127.0.0.1"), a.literal("::1")])
 
@@ -257,6 +259,36 @@ const privateDnsSchema = a.strictObject({
   // Exact public names outside the registry (e.g. R2 CNAMEs) that must keep
   // forwarding upstream when a wildcard zone covers them.
   publicPassthroughs: a.optional(grandfatheredHostnamesSchema, []),
+  // Exact names served by other tailnet machines (e.g. contentoren-server),
+  // answered with their tailnet address so no public record is needed.
+  staticRecords: a.optional(
+    a.array(
+      a.strictObject({
+        hostname: a.pipe(
+          a.string(),
+          a.check(
+            (hostname) => tailscaleHostnameNormalize(hostname) !== undefined,
+            "private DNS static record hostnames must be exact private FQDNs",
+          ),
+          a.check(
+            (hostname) =>
+              Object.values(projectTailscaleZonePolicy).some((zones) =>
+                zones.some((zone) => hostname.toLowerCase().endsWith(`.${zone}`)),
+              ),
+            "private DNS static record hostnames must be in a Tailscale zone",
+          ),
+        ),
+        address: a.pipe(
+          a.string(),
+          a.check(
+            (address: string) => tailscaleAddressIsTailnet(address),
+            "private DNS static record addresses must be tailnet IPv4 addresses",
+          ),
+        ),
+      }),
+    ),
+    [],
+  ),
 })
 
 const zoneGuardHostnameSchema = a.pipe(

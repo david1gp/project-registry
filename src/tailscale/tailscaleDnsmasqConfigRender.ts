@@ -1,5 +1,7 @@
 import { isIP } from "node:net"
 import { createResult, createResultError, type Result } from "#result"
+import type { TailscaleDnsmasqStaticRecord } from "./TailscaleDnsmasqStaticRecord.js"
+import { tailscaleAddressIsTailnet } from "./tailscaleAddressIsTailnet.js"
 import { tailscaleHostnameNormalize } from "./tailscaleHostnameNormalize.js"
 
 export type TailscaleDnsmasqConfigRenderInput = {
@@ -15,6 +17,12 @@ export type TailscaleDnsmasqConfigRenderInput = {
    * still go upstream.
    */
   wildcardZones?: readonly string[]
+  /**
+   * Exact hostnames served by other tailnet machines, answered with their
+   * tailnet address instead of the node address. Registry hostnames win on
+   * collision.
+   */
+  staticRecords?: readonly TailscaleDnsmasqStaticRecord[]
 }
 
 /**
@@ -79,6 +87,25 @@ export function tailscaleDnsmasqConfigRender(input: unknown): Result<string> {
     hostnames.push(normalized)
   }
   hostnames.sort()
+  if (candidate.staticRecords !== undefined && !Array.isArray(candidate.staticRecords)) {
+    return createResultError(op, "dnsmasq static records are invalid")
+  }
+  const staticRecords = new Map<string, string>()
+  for (const record of candidate.staticRecords ?? []) {
+    const normalized = tailscaleHostnameNormalize(record?.hostname)
+    if (normalized === undefined) {
+      return createResultError(op, `dnsmasq static record ${JSON.stringify(record?.hostname)} is not an exact FQDN`)
+    }
+    if (!tailscaleAddressIsTailnet(record.address)) {
+      return createResultError(op, `dnsmasq static record ${normalized} must point at a tailnet IPv4 address`)
+    }
+    const existing = staticRecords.get(normalized)
+    if (existing !== undefined && existing !== record.address) {
+      return createResultError(op, `dnsmasq static record ${normalized} has conflicting addresses`)
+    }
+    if (!seen.has(normalized)) staticRecords.set(normalized, record.address)
+  }
+  const staticHostnames = [...staticRecords.keys()].sort()
   const passthroughs: string[] = []
   const passthroughSeen = new Set<string>()
   for (const passthrough of candidate.publicPassthroughs ?? []) {
@@ -86,7 +113,7 @@ export function tailscaleDnsmasqConfigRender(input: unknown): Result<string> {
     if (normalized === undefined) {
       return createResultError(op, `dnsmasq passthrough ${JSON.stringify(passthrough)} is not an exact FQDN`)
     }
-    if (seen.has(normalized) || passthroughSeen.has(normalized)) continue
+    if (seen.has(normalized) || staticRecords.has(normalized) || passthroughSeen.has(normalized)) continue
     passthroughSeen.add(normalized)
     passthroughs.push(normalized)
   }
@@ -112,6 +139,10 @@ export function tailscaleDnsmasqConfigRender(input: unknown): Result<string> {
       (candidate.upstreamResolvers as readonly string[]).map((resolver) => `server=/${passthrough}/${resolver}`),
     ),
     ...hostnames.flatMap((hostname) => [`host-record=${hostname},${candidate.nodeAddress}`, `local=/${hostname}/`]),
+    ...staticHostnames.flatMap((hostname) => [
+      `host-record=${hostname},${staticRecords.get(hostname)}`,
+      `local=/${hostname}/`,
+    ]),
     // `*.` matches subdomains only (dnsmasq >= 2.86): the zone apex keeps its
     // public answers (MX/TXT/A) via upstream.
     ...wildcardZones.map((zone) => `address=/*.${zone}/${candidate.nodeAddress}`),

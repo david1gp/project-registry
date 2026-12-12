@@ -55,6 +55,18 @@ desired set, and they clear like any converged host. Everything else rejected
 by the policy still surfaces as a persistent `claim` error. Remove an entry
 from the registry and it converges out on the next run like any deletion.
 
+## Static records for other tailnet machines
+
+`privateDns.staticRecords` (`PROJECT_REGISTRY_PRIVATE_DNS_STATIC_RECORDS`,
+comma-separated `host=address`, e.g. `voices.wonder1.de=100.119.226.10`) makes
+the private resolver answer exact hostnames served by another tailnet machine
+with that machine's address, so they need no public record and no private-Caddy
+proxy. Hostnames must be exact names in a Tailscale-policy zone and addresses
+must be in 100.64.0.0/10; registry hostnames win on collision. They are
+dnsmasq-only: the zone's split-DNS route (e.g. `wonder1.de -> nodeAddress`)
+must already send them to this resolver, and the reconciler creates no
+per-host split-DNS entry for them.
+
 ## Behavior
 
 - Desired set = registry private hostnames (enabled routes only; disabled,
