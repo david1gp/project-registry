@@ -1220,19 +1220,32 @@ function projectRepositoryPushTargetMatches(output: string, revision: string, re
   return false
 }
 
-async function projectRepositoryPush(store: GitProjectRepository, revision: string, op: string): PromiseResult<void> {
-  const upstreamR = await projectRepositoryConfiguredUpstream(store, op)
-  if (!upstreamR.success) return upstreamR
-  const { remote, ref } = upstreamR.data
-
-  const pushR = await store.pushRun(store.git, ["push", remote, `${revision}:${ref}`])
-  if (!pushR.success) return pushR
-
+// Asks the real remote (ls-remote, not the local tracking ref) whether its upstream ref is at `revision`.
+async function projectRepositoryRemoteReaches(
+  store: GitProjectRepository,
+  upstream: ProjectRepositoryUpstream,
+  revision: string,
+): PromiseResult<boolean> {
+  const { remote, ref } = upstream
   const pushUrlR = await store.pushRun(store.git, ["remote", "get-url", "--push", remote])
   const targetRepository = pushUrlR.success ? pushUrlR.data.trim() : remote
   const targetR = await store.pushRun(store.git, ["ls-remote", targetRepository, ref])
   if (!targetR.success) return targetR
-  if (!projectRepositoryPushTargetMatches(targetR.data, revision, ref)) {
+  return createResult(projectRepositoryPushTargetMatches(targetR.data, revision, ref))
+}
+
+async function projectRepositoryPush(store: GitProjectRepository, revision: string, op: string): PromiseResult<void> {
+  const upstreamR = await projectRepositoryConfiguredUpstream(store, op)
+  if (!upstreamR.success) return upstreamR
+  const upstream = upstreamR.data
+  const { remote, ref } = upstream
+
+  const pushR = await store.pushRun(store.git, ["push", remote, `${revision}:${ref}`])
+  if (!pushR.success) return pushR
+
+  const reachesR = await projectRepositoryRemoteReaches(store, upstream, revision)
+  if (!reachesR.success) return reachesR
+  if (!reachesR.data) {
     return createResultError(op, `upstream ${remote}/${ref} does not reach committed revision ${revision}`)
   }
   return createResult(undefined)
@@ -1804,6 +1817,11 @@ export async function projectRepositoryOpen(
             })
           }),
         push: (revision) => projectRepositoryPush(store, revision, "historyPush"),
+        remoteReaches: async (revision) => {
+          const upstreamR = await projectRepositoryConfiguredUpstream(store, "historyPushVerify")
+          if (!upstreamR.success) return upstreamR
+          return projectRepositoryRemoteReaches(store, upstreamR.data, revision)
+        },
       })
       if (opts.autoPush) historyPushWorkers.set(canonicalDir, worker)
     }

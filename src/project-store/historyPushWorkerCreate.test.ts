@@ -36,6 +36,7 @@ describe("historyPushWorkerCreate", () => {
       enabled: true,
       timer,
       snapshot: async () => createResult({ revision, aheadCount: 1 }),
+      remoteReaches: async () => createResult(false),
       push: async (sha) => {
         pushed.push(sha)
         if (pushed.length === 1) {
@@ -75,6 +76,7 @@ describe("historyPushWorkerCreate", () => {
       timer,
       clock: () => now,
       snapshot: async () => createResult({ revision: "latest", aheadCount: 2 }),
+      remoteReaches: async () => createResult(false),
       push: async () =>
         failing ? createResultError("push", "denied https://user:secret@git.example/repo") : createResult(undefined),
     })
@@ -109,25 +111,59 @@ describe("historyPushWorkerCreate", () => {
     worker.stop()
   })
 
-  test("checks local ahead state at startup and pushes only when catch-up is needed", async () => {
-    for (const aheadCount of [0, 3]) {
+  test("startup with nothing ahead records success only when the remote verifiably holds the revision", async () => {
+    const cases = [
+      { remote: createResult(true), pushes: [], success: true, failure: null },
+      { remote: createResult(false), pushes: ["persisted-before-restart"], success: true, failure: null },
+      { remote: createResultError("verify", "offline"), pushes: [], success: false, failure: "offline" },
+    ]
+    for (const { remote, pushes, success, failure } of cases) {
       const timer = timerCreate()
       const pushed: string[] = []
+      const now = 5000
       const worker = historyPushWorkerCreate({
         enabled: true,
         timer,
-        snapshot: async () => createResult({ revision: "persisted-before-restart", aheadCount }),
+        clock: () => now,
+        snapshot: async () => createResult({ revision: "persisted-before-restart", aheadCount: 0 }),
+        remoteReaches: async () => remote,
         push: async (revision) => {
           pushed.push(revision)
           return createResult(undefined)
         },
       })
-      worker.start()
+      worker.start(() => undefined)
       await timer.fire()
-      expect(pushed).toEqual(aheadCount === 0 ? [] : ["persisted-before-restart"])
-      expect(worker.status().pending).toBe(false)
+      expect(pushed).toEqual(pushes)
+      expect(worker.status()).toMatchObject({
+        lastSuccessAt: success ? now : null,
+        lastPushedRevision: success ? "persisted-before-restart" : null,
+        lastError: failure === null ? null : { message: failure },
+      })
       worker.stop()
     }
+  })
+
+  test("startup with commits ahead pushes without asking the remote first", async () => {
+    const timer = timerCreate()
+    const pushed: string[] = []
+    const worker = historyPushWorkerCreate({
+      enabled: true,
+      timer,
+      snapshot: async () => createResult({ revision: "persisted-before-restart", aheadCount: 3 }),
+      remoteReaches: async () => {
+        throw new Error("startup must not verify when local commits are ahead")
+      },
+      push: async (revision) => {
+        pushed.push(revision)
+        return createResult(undefined)
+      },
+    })
+    worker.start()
+    await timer.fire()
+    expect(pushed).toEqual(["persisted-before-restart"])
+    expect(worker.status()).toMatchObject({ pending: false, lastPushedRevision: "persisted-before-restart" })
+    worker.stop()
   })
 
   test("shutdown cancels retries and never starts a coalesced follow-up after an active push", async () => {
@@ -138,6 +174,7 @@ describe("historyPushWorkerCreate", () => {
       enabled: true,
       timer,
       snapshot: async () => createResult({ revision: "head", aheadCount: 1 }),
+      remoteReaches: async () => createResult(false),
       push: async () => {
         entered.resolve()
         await blocked.promise

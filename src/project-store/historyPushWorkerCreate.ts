@@ -8,6 +8,8 @@ export function historyPushWorkerCreate(options: {
   enabled: boolean
   snapshot(): PromiseResult<Snapshot>
   push(revision: string): PromiseResult<void>
+  // Startup verification: does the real remote already hold this revision?
+  remoteReaches(revision: string): PromiseResult<boolean>
   clock?: () => number
   timer?: {
     setTimeout(callback: () => void, delayMs: number): unknown
@@ -57,8 +59,14 @@ export function historyPushWorkerCreate(options: {
     const snapshotR = await options.snapshot()
     if (!snapshotR.success) return snapshotR
     state.aheadCount = snapshotR.data.aheadCount
-    if (!started || snapshotR.data.revision === "" || (checkOnly && snapshotR.data.aheadCount === 0))
-      return createResult(null)
+    if (!started || snapshotR.data.revision === "") return createResult(null)
+    if (checkOnly && snapshotR.data.aheadCount === 0) {
+      // Local ahead count is zero, but a restart does not prove the remote has it.
+      // Verify against the remote; an unverified revision falls through to a push.
+      const reachesR = await options.remoteReaches(snapshotR.data.revision)
+      if (!reachesR.success) return reachesR
+      if (reachesR.data) return createResult(snapshotR.data.revision)
+    }
     const pushR = await options.push(snapshotR.data.revision)
     if (!pushR.success) return pushR
     return createResult(snapshotR.data.revision)
