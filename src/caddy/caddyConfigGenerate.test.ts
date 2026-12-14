@@ -35,6 +35,11 @@ const assetsCacheContentTypes = [
   "application/json*",
 ]
 
+const dotfileDenial = {
+  match: [{ not: [{ path: ["/.well-known", "/.well-known/*"] }] }, { path_regexp: { pattern: "(^|/)\\." } }],
+  handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
+}
+
 const assetsCacheRequire = {
   status_code: [2],
   headers: { "Cache-Control": null, "Content-Type": assetsCacheContentTypes },
@@ -393,8 +398,8 @@ describe("caddyConfigGenerate", () => {
           expect(opposite).toEqual(direct)
 
           const inner = innerRoutesOf(routesOf(direct.data)[0]!)
-          expect(inner[1]!.match).toEqual([{ path: [...oidcPaths] }])
-          expect(JSON.stringify(inner[1])).toContain('"handler":"oidc"')
+          const gate = inner.find((route) => JSON.stringify(route.match) === JSON.stringify([{ path: [...oidcPaths] }]))
+          expect(JSON.stringify(gate)).toContain('"handler":"oidc"')
         }
       }
     }
@@ -584,7 +589,8 @@ describe("caddyConfigGenerate", () => {
     if (!result.success) return
 
     const inner = innerRoutesOf(routesOf(result.data)[0]!)
-    expect(inner).toHaveLength(3)
+    expect(inner).toHaveLength(4)
+    expect(inner.at(-3)).toEqual(dotfileDenial)
     expect(inner.at(-2)!.match).toEqual([{ path: ["/assets/*"] }])
     expect(inner.at(-1)!.handle).toEqual([
       {
@@ -716,17 +722,26 @@ describe("caddyConfigGenerate", () => {
     expect(customTerminal[3]!.browse).toEqual({ template_file: "/home/leo/templates/browse.html" })
   })
 
-  test("keeps dotfile denial and static allowlist before the static terminal route", () => {
+  test("denies dot-segments on every static route except /.well-known, before any file server", () => {
+    const result = caddyConfigGenerate([caddyConfigGenerateFixtures.static])
+
+    expect(result.success).toBe(true)
+    if (!result.success) return
+
+    const inner = innerRoutesOf(routesOf(result.data)[0]!)
+    expect(inner).toContainEqual(dotfileDenial)
+    const fileServerIndex = inner.findIndex((route) => JSON.stringify(route).includes("file_server"))
+    expect(inner.indexOf(dotfileDenial)).toBeLessThan(fileServerIndex)
+  })
+
+  test("keeps static allowlist after the dotfile denial", () => {
     const result = caddyConfigGenerate([caddyConfigGenerateFixtures.staticFeatures])
 
     expect(result.success).toBe(true)
     if (!result.success) return
 
     const inner = innerRoutesOf(routesOf(result.data)[0]!)
-    expect(inner[3]).toEqual({
-      match: [{ path_regexp: { pattern: "^/\\..*" } }],
-      handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
-    })
+    expect(inner[3]).toEqual(dotfileDenial)
     expect(inner[4]).toEqual({
       match: [{ not: [{ path: ["/README.md"] }, { path: ["/data/*"] }] }],
       handle: [

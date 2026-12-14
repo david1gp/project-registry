@@ -106,6 +106,11 @@ const internalProxyRoute = {
   ],
 }
 
+const dotfileDenyRoute = {
+  match: [{ not: [{ path: ["/.well-known", "/.well-known/*"] }] }, { path_regexp: { pattern: "(^|/)\\." } }],
+  handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
+}
+
 const internalStaticRoute = {
   match: [{ host: ["demos.example"] }],
   terminal: true,
@@ -117,6 +122,7 @@ const internalStaticRoute = {
           handle: [{ handler: "headers", response: { set: { Routed: ["static"] } } }],
         },
         { handle: [oidcHandler] },
+        dotfileDenyRoute,
         {
           match: assetsCacheMatch,
           handle: [
@@ -194,6 +200,7 @@ const pathStaticRoute = {
         {
           handle: [{ handler: "headers", response: { set: { Routed: ["static"] } } }],
         },
+        dotfileDenyRoute,
         {
           match: [{ path: ["/private/*", "/admin"] }],
           handle: [

@@ -187,6 +187,17 @@ function docsRoutes(docsRoot: string): Record<string, unknown>[] {
   ]
 }
 
+// Denies any request whose path has a segment starting with "." (/.git, /.env,
+// /dir/.secret). RE2 has no lookahead, so /.well-known/* is excluded with a
+// `not` matcher instead. Caddy cleans the path before matching, so traversal
+// such as /.well-known/../.git is caught by the same denial.
+function dotfileDenyRoute(): Record<string, unknown> {
+  return {
+    match: [{ not: [{ path: ["/.well-known", "/.well-known/*"] }] }, { path_regexp: { pattern: "(^|/)\\." } }],
+    handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
+  }
+}
+
 function proxyHandler(caddy: ProjectCaddy): Record<string, unknown> {
   const proxy: Record<string, unknown> = {
     handler: "reverse_proxy",
@@ -354,12 +365,7 @@ function projectRoute(route: CaddyProjectRoute, options: CaddyConfigOptions): Re
       : ""
   if (docsRoot !== "") inner.push(...docsRoutes(docsRoot))
 
-  if (caddy.denyDotfiles === true) {
-    inner.push({
-      match: [{ path_regexp: { pattern: "^/\\..*" } }],
-      handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
-    })
-  }
+  if (caddy.kind === "static" || caddy.denyDotfiles === true) inner.push(dotfileDenyRoute())
 
   if (caddy.staticAllow && caddy.staticAllow.length > 0 && caddy.kind === "static") {
     inner.push({
