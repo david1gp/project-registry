@@ -97,7 +97,8 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
   let scheduleRandomDelay: string | undefined
   let stateFile: string | undefined
   let stateDir: string | undefined
-  let kind: "proxy" | "static" | undefined
+  let kind: "proxy" | "static" | "redirect" | undefined
+  let redirectTo: string | undefined
   let access: "internal" | "external" | undefined
   let networkVisibility: "public" | "private" | undefined
   let flushInterval: number | undefined
@@ -186,6 +187,7 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
       "--domain",
       "--path",
       "--docs-path",
+      "--redirect-to",
       "--kind",
       "--access",
       "--network-visibility",
@@ -422,9 +424,15 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
         stateDir = value
         continue
       }
+      if (option === "--redirect-to") {
+        if (value === undefined || value.startsWith("-"))
+          return createResultError(op, "Option --redirect-to requires a URL.")
+        redirectTo = value
+        continue
+      }
       if (option === "--kind") {
-        if (value !== "proxy" && value !== "static") {
-          return createResultError(op, "Option --kind must be proxy or static.")
+        if (value !== "proxy" && value !== "static" && value !== "redirect") {
+          return createResultError(op, "Option --kind must be proxy, static or redirect.")
         }
         kind = value
         continue
@@ -546,6 +554,7 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
   if (path !== undefined) caddy.path = path
   if (docsPath !== undefined) caddy.docsPath = docsPath
   if (kind !== undefined) caddy.kind = kind
+  if (redirectTo !== undefined) caddy.redirectTo = redirectTo
   if (access !== undefined) caddy.access = access
   if (networkVisibility !== undefined) caddy.networkVisibility = networkVisibility
   if (flushInterval !== undefined) caddy.flushInterval = flushInterval

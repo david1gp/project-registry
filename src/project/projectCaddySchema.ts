@@ -5,6 +5,7 @@ const nonEmptyTextSchema = a.pipe(a.string(), a.regex(/\S/))
 const finiteNumberSchema = a.pipe(a.number(), a.finite())
 const oidcPathSchema = a.pipe(a.string(), a.minLength(1))
 const staticAllowPathSchema = a.pipe(a.string(), a.minLength(1))
+export const projectRedirectToSchema = a.pipe(a.string(), a.url(), a.regex(/^https?:\/\//))
 
 export const projectCaddySchema = a.strictObject({
   port: a.pipe(a.number(), a.integer(), a.minValue(1), a.maxValue(65535)),
@@ -12,7 +13,8 @@ export const projectCaddySchema = a.strictObject({
   path: a.optional(a.string(), ""),
   access: a.optional(a.picklist(["internal", "external"]), "external"),
   networkVisibility: a.optional(a.picklist(["public", "private"])),
-  kind: a.optional(a.picklist(["proxy", "static"]), "proxy"),
+  kind: a.optional(a.picklist(["proxy", "static", "redirect"]), "proxy"),
+  redirectTo: a.optional(projectRedirectToSchema),
   docs: a.optional(a.boolean(), false),
   browse: a.optional(a.boolean(), false),
   headerUp: a.optional(projectHeaderUpSchema, {}),

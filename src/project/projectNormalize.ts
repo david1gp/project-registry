@@ -133,7 +133,7 @@ function caddyNormalize(
     caddy.headerUp = record.headerUp
   }
 
-  for (const key of ["routed", "docsPath", "browseTemplate"] as const) {
+  for (const key of ["routed", "docsPath", "browseTemplate", "redirectTo"] as const) {
     const text = stringValue(record[key])
     if (text !== undefined) caddy[key] = text
   }

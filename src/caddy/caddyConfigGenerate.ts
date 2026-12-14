@@ -332,8 +332,25 @@ function staticAssetsRoute(caddy: ProjectCaddy): Record<string, unknown> {
   }
 }
 
+// Permanent redirect that keeps the request path and query: {http.request.uri} is the full original URI.
+function redirectRoute(caddy: ProjectCaddy): Record<string, unknown> {
+  const target = (caddy.redirectTo ?? "").replace(/\/+$/, "")
+  return {
+    match: [{ host: [...caddy.domains] }],
+    terminal: true,
+    handle: [
+      {
+        handler: "static_response",
+        status_code: 308,
+        headers: { Location: [`${target}{http.request.uri}`] },
+      },
+    ],
+  }
+}
+
 function projectRoute(route: CaddyProjectRoute, options: CaddyConfigOptions): Record<string, unknown> {
   const caddy = route.caddy
+  if (caddy.kind === "redirect") return redirectRoute(caddy)
   const inner: Record<string, unknown>[] = []
   const routedValue = caddy.routed ?? (caddy.kind === "static" ? "static" : String(caddy.port))
   inner.push({
@@ -500,6 +517,9 @@ function projectDomainsValidate(routes: readonly CaddyProjectRoute[]): Result<vo
     const caddy = route.caddy
     if (caddy.kind === "static" && caddy.path === "") {
       return createResultError(op, `static project requires path: ${route.project.name}`)
+    }
+    if (caddy.kind === "redirect" && caddy.redirectTo === undefined) {
+      return createResultError(op, `redirect project requires redirectTo: ${route.project.name}`)
     }
 
     for (const domain of caddy.domains) {

@@ -3,7 +3,8 @@ export type ProjectRegistryCliCaddyOptions = {
   domains?: string[]
   path?: string
   docsPath?: string
-  kind?: "proxy" | "static"
+  kind?: "proxy" | "static" | "redirect"
+  redirectTo?: string
   access?: "internal" | "external"
   networkVisibility?: "public" | "private"
   docs?: boolean

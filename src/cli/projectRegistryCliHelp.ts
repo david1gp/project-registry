@@ -48,7 +48,8 @@ Project create/edit options:
   --ownership <registry|external>
                               Service ownership; omitted edits preserve the selected service's ownership
   --no-dns                    Skip automatic Cloudflare DNS reconciliation for this create
-  --kind <proxy|static>      Caddy route kind
+  --kind <proxy|static|redirect>  Caddy route kind
+  --redirect-to <url>        Redirect target for --kind redirect (path and query are kept; 308)
   --access <internal|external>
   --network-visibility <public|private>
   --docs | --no-docs

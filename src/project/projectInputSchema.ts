@@ -1,4 +1,5 @@
 import * as a from "valibot"
+import { projectRedirectToSchema } from "./projectCaddySchema.js"
 import { projectHeaderUpSchema } from "./projectHeaderUpSchema.js"
 import { projectLabelsSchema } from "./projectLabelsSchema.js"
 
@@ -14,7 +15,8 @@ const projectCaddyInputSchema = a.object({
   path: a.optional(a.string(), ""),
   access: a.optional(a.picklist(["internal", "external"]), "external"),
   networkVisibility: a.optional(a.picklist(["public", "private"])),
-  kind: a.optional(a.picklist(["proxy", "static"]), "proxy"),
+  kind: a.optional(a.picklist(["proxy", "static", "redirect"]), "proxy"),
+  redirectTo: a.optional(projectRedirectToSchema),
   docs: a.optional(a.boolean(), false),
   browse: a.optional(a.boolean(), false),
   headerUp: a.optional(projectHeaderUpSchema, {}),

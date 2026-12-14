@@ -26,7 +26,7 @@ const projectSchema = a.looseObject({
   ownership: a.optional(projectServiceOwnershipSchema, "registry"),
   port: a.optional(a.number()),
   domains: a.array(a.string()),
-  kind: a.picklist(["proxy", "static"]),
+  kind: a.picklist(["proxy", "static", "redirect"]),
   labels: a.optional(projectLabelsSchema, {}),
 })
 

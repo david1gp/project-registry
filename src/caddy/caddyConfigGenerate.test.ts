@@ -829,6 +829,33 @@ describe("caddyConfigGenerate", () => {
     expect(inner.some((route) => route.group === "docs")).toBe(false)
   })
 
+  test("redirect kind answers every path and query with a 308 to the target, keeping the request URI", () => {
+    const redirect = {
+      ...caddyConfigGenerateFixtures.proxy,
+      name: "opencode-alias",
+      caddy: {
+        ...caddyConfigGenerateFixtures.proxy.caddy,
+        kind: "redirect",
+        domains: ["alias.example"],
+        redirectTo: "https://opencode.example/",
+      },
+    }
+    const result = caddyConfigGenerate([redirect])
+
+    expect(result.success).toBe(true)
+    if (!result.success) return
+
+    const route = routesOf(result.data)[0]!
+    expect(hostOf(route)).toEqual(["alias.example"])
+    expect(route.handle).toEqual([
+      {
+        handler: "static_response",
+        status_code: 308,
+        headers: { Location: ["https://opencode.example{http.request.uri}"] },
+      },
+    ])
+  })
+
   test("rejects a static project without a root path", () => {
     const project = {
       ...caddyConfigGenerateFixtures.static,
