@@ -189,11 +189,12 @@ function docsRoutes(docsRoot: string): Record<string, unknown>[] {
 
 // Denies any request whose path has a segment starting with "." (/.git, /.env,
 // /dir/.secret). RE2 has no lookahead, so /.well-known/* is excluded with a
-// `not` matcher instead. Caddy cleans the path before matching, so traversal
-// such as /.well-known/../.git is caught by the same denial.
+// `not` matcher instead. Both matchers sit in one object: Caddy ANDs keys of
+// one matcher set, but ORs separate entries of the `match` array. Caddy cleans
+// the path before matching, so traversal such as /.well-known/../.git is caught.
 function dotfileDenyRoute(): Record<string, unknown> {
   return {
-    match: [{ not: [{ path: ["/.well-known", "/.well-known/*"] }] }, { path_regexp: { pattern: "(^|/)\\." } }],
+    match: [{ not: [{ path: ["/.well-known", "/.well-known/*"] }], path_regexp: { pattern: "(^|/)\\." } }],
     handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
   }
 }

@@ -36,7 +36,7 @@ const assetsCacheContentTypes = [
 ]
 
 const dotfileDenial = {
-  match: [{ not: [{ path: ["/.well-known", "/.well-known/*"] }] }, { path_regexp: { pattern: "(^|/)\\." } }],
+  match: [{ not: [{ path: ["/.well-known", "/.well-known/*"] }], path_regexp: { pattern: "(^|/)\\." } }],
   handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
 }
 
