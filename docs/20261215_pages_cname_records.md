@@ -42,4 +42,4 @@ First consumer: `freewebkatalog.contentoren.de` (+ `www.` per `www-redirect` fea
 - zone-guard currently flags proxied CNAMEs in guarded zones as violations: registry-managed Pages CNAMEs must be recognized as allowed.
 - [x] 2 API + CLI (269cd24, deployed): `project-registry project pages-domain list|add|remove|adopt <project> [<hostname>] [--pages-project <p>] [--purpose primary|www-redirect] [--owner <o>]`; outcome via `project-registry --json status`
 - [x] 3 project-creator — registry-backed Pages DNS and opt-in recovery deployed (e6684556); recovery prompt distributed.
-- [ ] 4 freewebkatalog — both CNAMEs registry-managed, redirect project deployed and bound; apex returns 200, but www Pages validation remains pending and HTTPS does not yet complete its TLS handshake.
+- [x] 4 freewebkatalog — both CNAMEs registry-managed; Cloudflare reports the www custom domain active, HTTPS www returns 301 to the apex, and the apex returns 200.
