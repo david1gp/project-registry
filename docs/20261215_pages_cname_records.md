@@ -36,8 +36,10 @@ First consumer: `freewebkatalog.contentoren.de` (+ `www.` per `www-redirect` fea
 
 ## Current context
 
+- Task 2 entry points: persist `pagesDomains`, DNS hooks `projectCreateAfterPersistence` / `projectEditAfterPersistence` / `projectDeleteAfterPersistence`; adopt via `projectPagesDomainAdopt(project, hostname)` on the DNS queue (queued; conflicts surface in DNS queue status).
+
 - www-redirect is a separate Pages project `<name>-www-redirect` (e.g. `freewebkatalog-www-redirect`); www CNAME targets `<name>-www-redirect.pages.dev`.
 - zone-guard currently flags proxied CNAMEs in guarded zones as violations: registry-managed Pages CNAMEs must be recognized as allowed.
-- [ ] 2 API + CLI
-- [ ] 3 project-creator
-- [ ] 4 freewebkatalog
+- [x] 2 API + CLI (269cd24, deployed): `project-registry project pages-domain list|add|remove|adopt <project> [<hostname>] [--pages-project <p>] [--purpose primary|www-redirect] [--owner <o>]`; outcome via `project-registry --json status`
+- [x] 3 project-creator — registry-backed Pages DNS and opt-in recovery deployed (e6684556); recovery prompt distributed.
+- [ ] 4 freewebkatalog — both CNAMEs registry-managed, redirect project deployed and bound; apex returns 200, but www Pages validation remains pending and HTTPS does not yet complete its TLS handshake.
