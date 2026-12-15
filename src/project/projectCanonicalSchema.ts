@@ -1,5 +1,6 @@
 import * as a from "valibot"
 import { projectLabelsSchema } from "./projectLabelsSchema.js"
+import { projectPagesDomainsSchema } from "./projectPagesDomainsSchema.js"
 import { projectServiceSchema } from "./projectServiceSchema.js"
 
 const nonEmptyTextSchema = a.pipe(a.string(), a.regex(/\S/))
@@ -26,6 +27,7 @@ export const projectCanonicalSchema = a.strictObject({
   previewPort: a.optional(a.string()),
   productionUrl: a.optional(a.string()),
   productionAssetsUrl: a.optional(a.string()),
+  pagesDomains: a.optional(projectPagesDomainsSchema),
 })
 
 export type ProjectCanonical = a.InferOutput<typeof projectCanonicalSchema>

@@ -186,6 +186,99 @@ async function settle(): Promise<void> {
 }
 
 describe("projectRegistryDaemonCloudflareDns lifecycle", () => {
+  test("creates, tracks and removes Pages CNAMEs without a server IP", async () => {
+    const timer = timerCreate()
+    const records = new Map<
+      string,
+      { id: string; name: string; type: string; content: string; ttl: number; proxied: boolean }
+    >()
+    const calls: string[] = []
+    const stored = trackingCreate({ version: 1, records: [] })
+    const original: Project = {
+      ...canonicalProject("pages", "registry", "leo", []),
+      pagesDomains: [{ hostname: "pages.example.com", pagesProject: "pages-site", purpose: "primary" }],
+    }
+    let projects = [original]
+    const queue = projectRegistryDaemonCloudflareDnsCreate({
+      enabled: true,
+      credentialResolve: async () => createResult("token"),
+      timeoutMs: 1000,
+      serverIpCurrent: () => undefined,
+      timer: timer.timer,
+      tracking: stored.tracking,
+      repositoryProjectsCurrent: async () => createResult(projects),
+      fetch: fetchCreate(records, calls),
+    })
+    expect(queue.success).toBe(true)
+    if (!queue.success) return
+    queue.data.start()
+    queue.data.projectCreateAfterPersistence(original, { noDns: false })
+    await settle()
+    expect([...records.values()]).toMatchObject([
+      { name: "pages.example.com", type: "CNAME", content: "pages-site.pages.dev", proxied: true, ttl: 1 },
+    ])
+    expect(stored.state.records).toHaveLength(1)
+    const changed: Project = { ...original, pagesDomains: [] }
+    projects = [changed]
+    queue.data.projectEditAfterPersistence(original, changed)
+    await settle()
+    expect(records.size).toBe(0)
+    expect(stored.state.records).toHaveLength(0)
+    projects = [original]
+    queue.data.projectEditAfterPersistence(changed, original)
+    await settle()
+    expect(records.size).toBe(1)
+    projects = []
+    queue.data.projectDeleteAfterPersistence(original)
+    await settle()
+    expect(records.size).toBe(0)
+    expect(stored.state.records).toHaveLength(0)
+    await queue.data.shutdown()
+  })
+
+  test("requires explicit adoption before tracking an existing Pages CNAME", async () => {
+    const timer = timerCreate()
+    const records = new Map([
+      [
+        "existing",
+        {
+          id: "existing",
+          name: "pages.example.com",
+          type: "CNAME",
+          content: "pages-site.pages.dev",
+          ttl: 1,
+          proxied: true,
+        },
+      ],
+    ])
+    const calls: string[] = []
+    const stored = trackingCreate({ version: 1, records: [] })
+    const desired: Project = {
+      ...canonicalProject("pages", "registry", "leo", []),
+      pagesDomains: [{ hostname: "pages.example.com", pagesProject: "pages-site", purpose: "primary" }],
+    }
+    const queue = projectRegistryDaemonCloudflareDnsCreate({
+      enabled: true,
+      credentialResolve: async () => createResult("token"),
+      timeoutMs: 1000,
+      serverIpCurrent: () => undefined,
+      timer: timer.timer,
+      tracking: stored.tracking,
+      repositoryProjectsCurrent: async () => createResult([desired]),
+      fetch: fetchCreate(records, calls),
+    })
+    expect(queue.success).toBe(true)
+    if (!queue.success) return
+    queue.data.start()
+    queue.data.projectCreateAfterPersistence(desired, { noDns: false })
+    await settle()
+    expect(stored.state.records).toHaveLength(0)
+    expect(queue.data.projectPagesDomainAdopt(desired, "pages.example.com").success).toBe(true)
+    await settle()
+    expect(stored.state.records[0]?.id).toBe("existing")
+    expect(calls.some((call) => call.startsWith("PUT ") || call.startsWith("POST "))).toBe(false)
+    await queue.data.shutdown()
+  })
   test.each(["edit-first", "delete-first"] as const)(
     "moving a project transfers tracking without deleting or recreating its record (%s)",
     async (order) => {

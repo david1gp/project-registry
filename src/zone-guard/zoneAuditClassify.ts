@@ -60,6 +60,29 @@ function recordClassify(
     return recordFinding(record, "report-only", "configured report-only host")
   if (input.allowedHostnames.includes(name)) return recordFinding(record, "allowed", "configured allow-list entry")
   if (type === "CNAME" && cnameIsR2(record.content)) return recordFinding(record, "allowed", "R2 bucket custom domain")
+  if (type === "CNAME") {
+    const target = contentNormalize(record.content)
+    const trackedRecord = input.trackedRecords?.find(
+      (entry) =>
+        entry.id === record.id &&
+        projectDomainNormalize(entry.zoneName) === zone &&
+        entry.type.toUpperCase() === "CNAME" &&
+        projectDomainNormalize(entry.name) === name &&
+        contentNormalize(entry.content) === target,
+    )
+    const project = input.projects.find(
+      (candidate) =>
+        trackedRecord?.projectKeys.some((key) => key.owner === candidate.owner && key.name === candidate.name) &&
+        candidate.pagesDomains?.some(
+          (domain) => projectDomainNormalize(domain.hostname) === name && `${domain.pagesProject}.pages.dev` === target,
+        ),
+    )
+    if (project !== undefined)
+      return recordFinding(record, "allowed", "tracked registry-managed Pages CNAME", {
+        owner: project.owner,
+        name: project.name,
+      })
+  }
   if (!addressTypes.has(type)) {
     if (name === zone && apexNonAddressTypes.has(type))
       return recordFinding(record, "allowed", "apex non-address record")

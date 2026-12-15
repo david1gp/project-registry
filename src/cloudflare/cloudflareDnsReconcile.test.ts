@@ -53,6 +53,75 @@ function settingsPaths(calls: Call[]): string[] {
   return calls.filter((call) => call.url.pathname.includes("/settings/")).map((call) => call.url.pathname)
 }
 
+describe("Cloudflare Pages CNAME reconciliation", () => {
+  const hostname = "app.example.com"
+  const options = { token: "token", hostname, pagesProject: "my-project" }
+  function pagesMock(records: Array<Record<string, unknown>>) {
+    return fetchCreate((url, init) => {
+      if (url.pathname.endsWith("/zones")) return json(zoneResult())
+      if (init.method === "GET") return json(recordList(records))
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>
+      return json(recordResult({ id: init.method === "POST" ? "new-id" : "owned-id", ...body }))
+    })
+  }
+
+  test("creates the proxied automatic-TTL Pages record", async () => {
+    const mock = pagesMock([])
+    const result = await cloudflareDnsReconcile({ ...options, fetch: mock.fetch })
+    expect(result).toMatchObject({ success: true, data: { action: "created", record: { id: "new-id" } } })
+    const call = mock.calls.find((entry) => entry.init.method === "POST")
+    expect(JSON.parse(String(call?.init.body))).toEqual({
+      type: "CNAME",
+      name: hostname,
+      content: "my-project.pages.dev",
+      ttl: 1,
+      proxied: true,
+    })
+  })
+
+  test("skips an owned matching record", async () => {
+    const mock = pagesMock([record("owned-id", hostname, "CNAME", "my-project.pages.dev", 1, true)])
+    const result = await cloudflareDnsReconcile({ ...options, managedRecordId: "owned-id", fetch: mock.fetch })
+    expect(result).toMatchObject({ success: true, data: { action: "skipped" } })
+    expect(mock.calls.every((entry) => entry.init.method === "GET")).toBe(true)
+  })
+
+  test("rejects unowned records, even matching ones, and other record types", async () => {
+    for (const existing of [
+      record("foreign", hostname, "CNAME", "my-project.pages.dev", 1, true),
+      record("foreign", hostname, "A", "203.0.113.1"),
+    ]) {
+      const mock = pagesMock([existing])
+      const result = await cloudflareDnsReconcile({ ...options, fetch: mock.fetch })
+      expect(result.success).toBe(false)
+      expect(mock.calls.every((entry) => entry.init.method === "GET")).toBe(true)
+    }
+  })
+
+  test("adopts only an exact Pages target", async () => {
+    for (const [target, success] of [
+      ["MY-PROJECT.pages.dev.", true],
+      ["other.pages.dev", false],
+    ] as const) {
+      const mock = pagesMock([record("foreign", hostname, "CNAME", target, 1, true)])
+      const result = await cloudflareDnsReconcile({ ...options, adopt: true, fetch: mock.fetch })
+      expect(result.success).toBe(success)
+      if (result.success) expect(result.data).toMatchObject({ action: "skipped", record: { id: "foreign" } })
+      expect(mock.calls.every((entry) => entry.init.method === "GET")).toBe(true)
+    }
+  })
+
+  test("updates only the managed record when its target or settings drift", async () => {
+    const mock = pagesMock([record("owned-id", hostname, "CNAME", "old.pages.dev", 60, false)])
+    const result = await cloudflareDnsReconcile({ ...options, managedRecordId: "owned-id", fetch: mock.fetch })
+    expect(result).toMatchObject({
+      success: true,
+      data: { action: "updated", record: { id: "owned-id", content: "my-project.pages.dev", proxied: true, ttl: 1 } },
+    })
+    expect(mock.calls.find((entry) => entry.init.method === "PUT")?.url.pathname).toEndWith("/dns_records/owned-id")
+  })
+})
+
 describe("cloudflareDnsReconcile", () => {
   test("discovers the longest accessible co.uk zone and creates an A record without settings calls", async () => {
     const mock = fetchCreate((url, init) => {

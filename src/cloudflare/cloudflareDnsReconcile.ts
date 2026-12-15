@@ -111,17 +111,20 @@ function addressMatches(left: string, right: string): boolean {
 function mutationRecordIsExpected(
   record: CloudflareDnsRecord,
   hostname: string,
-  recordType: "A" | "AAAA",
+  recordType: "A" | "AAAA" | "CNAME",
   address: string,
+  proxied: boolean,
   id?: string,
 ): boolean {
   return (
     (id === undefined || record.id === id) &&
     hostnameNormalize(record.name) === hostname &&
     record.type.toUpperCase() === recordType &&
-    addressMatches(record.content, address) &&
+    (recordType === "CNAME"
+      ? hostnameNormalize(record.content) === address
+      : addressMatches(record.content, address)) &&
     record.ttl === 1 &&
-    record.proxied === false
+    record.proxied === proxied
   )
 }
 
@@ -160,11 +163,37 @@ export async function cloudflareDnsReconcile(
   }
   const hostname = hostnameNormalize(options.hostname)
   if (hostname === undefined) return createResultError(op, "Cloudflare DNS hostname is invalid")
-  if (typeof options.address !== "string" || options.address.trim() !== options.address) {
-    return createResultError(op, "Cloudflare DNS address is invalid")
+  const isPages = options.pagesProject !== undefined
+  let address: string
+  let recordType: "A" | "AAAA" | "CNAME"
+  if (isPages) {
+    if (
+      typeof options.pagesProject !== "string" ||
+      !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(options.pagesProject)
+    ) {
+      return createResultError(op, "Cloudflare Pages project name is invalid")
+    }
+    if (
+      options.managedRecordId !== undefined &&
+      (typeof options.managedRecordId !== "string" ||
+        !options.managedRecordId.trim() ||
+        options.managedRecordId.trim() !== options.managedRecordId)
+    ) {
+      return createResultError(op, "Cloudflare DNS managed record ID is invalid")
+    }
+    if (options.adopt !== undefined && typeof options.adopt !== "boolean")
+      return createResultError(op, "Cloudflare DNS adopt flag is invalid")
+    address = `${options.pagesProject}.pages.dev`
+    recordType = "CNAME"
+  } else {
+    if (typeof options.address !== "string" || options.address.trim() !== options.address) {
+      return createResultError(op, "Cloudflare DNS address is invalid")
+    }
+    const type = addressType(options.address)
+    if (type === undefined) return createResultError(op, "Cloudflare DNS address is invalid")
+    address = options.address
+    recordType = type
   }
-  const recordType = addressType(options.address)
-  if (recordType === undefined) return createResultError(op, "Cloudflare DNS address is invalid")
   if (options.timeoutMs !== undefined && (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs < 1)) {
     return createResultError(op, "Cloudflare DNS timeout is invalid")
   }
@@ -345,11 +374,19 @@ export async function cloudflareDnsReconcile(
     if (!recordsParsedR.success) return invalidResponseErrorFor("record-list", recordsResponseR.data.status)
     const exactRecords = recordsParsedR.output.result.filter((record) => hostnameNormalize(record.name) === hostname)
     const cnameRecords = exactRecords.filter((record) => record.type.toUpperCase() === "CNAME")
-    if (cnameRecords.length > 0) {
+    if (!isPages && cnameRecords.length > 0) {
       return dnsFailureCreate(
         op,
         "record-list",
         `Cloudflare DNS record ${hostname} has an incompatible CNAME`,
+        recordsResponseR.data.status,
+      )
+    }
+    if (isPages && exactRecords.some((record) => record.type.toUpperCase() !== "CNAME")) {
+      return dnsFailureCreate(
+        op,
+        "record-list",
+        `Cloudflare DNS record ${hostname} has a conflicting record`,
         recordsResponseR.data.status,
       )
     }
@@ -367,16 +404,23 @@ export async function cloudflareDnsReconcile(
     const desiredRecord = {
       type: recordType,
       name: hostname,
-      content: options.address,
+      content: address,
       ttl: 1,
-      proxied: false,
+      proxied: isPages,
     }
     if (currentRecord !== undefined) {
-      if (
-        addressMatches(currentRecord.content, options.address) &&
-        currentRecord.proxied === desiredRecord.proxied &&
-        currentRecord.ttl === desiredRecord.ttl
-      ) {
+      const targetMatches = isPages
+        ? hostnameNormalize(currentRecord.content) === address
+        : addressMatches(currentRecord.content, address)
+      if (isPages && currentRecord.id !== options.managedRecordId && !(options.adopt === true && targetMatches)) {
+        return dnsFailureCreate(
+          op,
+          "record-list",
+          `Cloudflare DNS record ${hostname} is not managed and conflicts with the desired Pages record`,
+          recordsResponseR.data.status,
+        )
+      }
+      if (targetMatches && currentRecord.proxied === desiredRecord.proxied && currentRecord.ttl === desiredRecord.ttl) {
         return createResult({ action: "skipped", zone, record: currentRecord })
       }
       const updatePath = `/zones/${encodeURIComponent(zone.id)}/dns_records/${encodeURIComponent(currentRecord.id)}`
@@ -399,7 +443,7 @@ export async function cloudflareDnsReconcile(
       const updatedParsedR = a.safeParse(recordResponseSchema, updateResponseR.data.body)
       if (!updatedParsedR.success) return invalidResponseErrorFor("record-update", updateResponseR.data.status)
       const updatedRecord = updatedParsedR.output.result as CloudflareDnsRecord
-      if (!mutationRecordIsExpected(updatedRecord, hostname, recordType, options.address, currentRecord.id)) {
+      if (!mutationRecordIsExpected(updatedRecord, hostname, recordType, address, isPages, currentRecord.id)) {
         return dnsFailureCreate(
           op,
           "record-update",
@@ -430,7 +474,7 @@ export async function cloudflareDnsReconcile(
     const createdParsedR = a.safeParse(recordResponseSchema, createResponseR.data.body)
     if (!createdParsedR.success) return invalidResponseErrorFor("record-create", createResponseR.data.status)
     const createdRecord = createdParsedR.output.result as CloudflareDnsRecord
-    if (!mutationRecordIsExpected(createdRecord, hostname, recordType, options.address)) {
+    if (!mutationRecordIsExpected(createdRecord, hostname, recordType, address, isPages)) {
       return dnsFailureCreate(
         op,
         "record-create",

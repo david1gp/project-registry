@@ -97,6 +97,14 @@ function publicHostnames(project: Project): string[] {
   return [...values]
 }
 
+function pagesHostnames(project: Project): string[] {
+  return (project.pagesDomains ?? []).map((domain) => domain.hostname)
+}
+
+function managedHostnames(project: Project): string[] {
+  return [...new Set([...publicHostnames(project), ...pagesHostnames(project)])]
+}
+
 function privateHostnames(project: Project): string[] {
   const values = new Set<string>()
   for (const entry of projectLocalCaddyEntries(project)) {
@@ -135,7 +143,7 @@ function projectKeysForHostname(projects: ProjectSnapshot, hostname: string): Pr
   const keys: ProjectKey[] = []
   const seen = new Set<string>()
   for (const project of projects) {
-    if (!publicHostnames(project).includes(hostname)) continue
+    if (!managedHostnames(project).includes(hostname)) continue
     const key = { owner: project.owner, name: project.name }
     const value = projectKeyValue(key)
     if (seen.has(value)) continue
@@ -244,6 +252,7 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
   status(): ProjectRegistryDaemonCloudflareDnsStatus
   projectCreateAfterPersistence(project: Project, options: ProjectCreateOptions): void
   projectEditAfterPersistence(previous: Project, project: Project): void
+  projectPagesDomainAdopt(project: Project, hostname: string): Result<void>
   projectDeleteAfterPersistence(project: Project): void
 }> {
   const op = "projectRegistryDaemonCloudflareDnsCreate"
@@ -267,6 +276,7 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
   const active = options.enabled
   const pendingProjects = new Map<string, RetryState>()
   const desiredProjects = new Map<string, Project>()
+  const pendingAdoptions = new Map<string, string>()
   const protectedHostnames = new Map<string, Set<string>>()
   const pendingDeletions = new Map<string, RetryState>()
   const pendingDeletionOwners = new Map<string, string | undefined>()
@@ -738,7 +748,11 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
     }
     for (const record of next.records) {
       const hostname = projectDomainNormalize(record.name)
-      const projectKeys = projectKeysForHostname(projects, hostname)
+      const claimants = projectKeysForHostname(projects, hostname)
+      const projectKeys =
+        record.type.toUpperCase() === "CNAME"
+          ? claimants.filter((key) => record.projectKeys.some((owner) => projectKeyEqual(owner, key)))
+          : claimants
       const externalProjectKeys = projectKeysForExternalHostname(projects, hostname)
       const privateProjectKeys = projectKeysForPrivateHostname(projects, hostname)
       if (projectKeys.length > 0 && privateProjectKeys.length > 0) continue
@@ -839,7 +853,9 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
   ): ProjectKey[] {
     if (projects !== undefined) {
       return projectKeysForHostname(projects, projectDomainNormalize(record.name)).filter(
-        (key) => !projectKeyEqual(key, project),
+        (key) =>
+          !projectKeyEqual(key, project) &&
+          (record.type.toUpperCase() !== "CNAME" || record.projectKeys.some((owner) => projectKeyEqual(owner, key))),
       )
     }
     return record.projectKeys.filter((key) => !projectKeyEqual(key, project))
@@ -851,6 +867,7 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
     if (project === undefined) return "deleted"
     return JSON.stringify([
       publicHostnames(project).sort(),
+      (project.pagesDomains ?? []).map((domain) => [domain.hostname, domain.pagesProject, domain.purpose]).sort(),
       privateHostnames(project).sort(),
       externalHostnames(project).sort(),
     ])
@@ -884,7 +901,7 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
       if (pendingProjects.has(keyValue) && keyValue !== expected?.keyValue) return createResult(false)
       const latest = projects.find((project) => projectKeyValue(project) === keyValue)
       if (latest === undefined) continue
-      if (publicHostnames(latest).some((target) => trackingRecordFind(target, key) === undefined)) {
+      if (managedHostnames(latest).some((target) => trackingRecordFind(target, key) === undefined)) {
         projectQueueSet(latest)
         return createResult(false)
       }
@@ -918,6 +935,15 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
     // edit may have reclaimed this hostname for the same or another project.
     const claimants = projectKeysForHostname(projects, hostname)
     if (claimants.length > 0) {
+      // A Pages record cannot change ownership merely because another project claims its hostname.
+      // Keep the original tracking so the new claimant receives a conflict instead of implicit adoption.
+      if (
+        record.type.toUpperCase() === "CNAME" &&
+        !claimants.some((key) => record.projectKeys.some((owner) => projectKeyEqual(owner, key)))
+      ) {
+        deletionPendingClear(recordKey)
+        return "done"
+      }
       if (!(await trackingRecordOwnersSet(record, claimants))) return "failed"
       deletionPendingClear(recordKey)
       successRecord()
@@ -1126,7 +1152,7 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
     orphans: string[],
   ): Promise<QueueOutcome> {
     const key = { owner: project.owner, name: project.name }
-    const currentDomains = new Set(publicHostnames(project))
+    const currentDomains = new Set(managedHostnames(project))
     const currentPrivateHostnames = new Set(privateHostnames(project))
     const currentExcludedHostnames = new Set(externalHostnames(project))
     const recordsToRemove = state.records.filter(
@@ -1182,7 +1208,11 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
     for (const hostname of currentDomains) {
       const record = trackingRecordFind(hostname)
       if (record === undefined) continue
-      const snapshotOwners = projects === undefined ? [] : projectKeysForHostname(projects, hostname)
+      const isPages = pagesHostnames(project).includes(hostname)
+      if ((record.type.toUpperCase() === "CNAME") !== isPages) continue
+      // A tracked record belonging to another project is not implicitly adopted.
+      if (isPages && !record.projectKeys.some((entry) => projectKeyEqual(entry, key))) continue
+      const snapshotOwners = isPages ? [key] : projects === undefined ? [] : projectKeysForHostname(projects, hostname)
       const owners =
         projects === undefined
           ? [...record.projectKeys, ...(record.projectKeys.some((entry) => projectKeyEqual(entry, key)) ? [] : [key])]
@@ -1202,10 +1232,23 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
     attempts: number,
   ): Promise<QueueOutcome> {
     const projectKey = { owner: project.owner, name: project.name }
-    const hostnames = publicHostnames(project)
+    const ipHostnames = publicHostnames(project)
+    const pages = project.pagesDomains ?? []
+    const hostnames = managedHostnames(project)
     if (hostnames.length === 0) return "done"
+    if (pages.length > 0 && options.tracking === undefined) {
+      statusErrorUpsert({
+        owner: project.owner,
+        project: project.name,
+        operation: "reconcile",
+        errorMessage: "Pages DNS requires managed-record tracking",
+        attempts,
+        occurredAt: clock(),
+      })
+      return "failed"
+    }
     const address = options.serverIpCurrent()
-    if (address === undefined || address === "") {
+    if (ipHostnames.length > 0 && (address === undefined || address === "")) {
       const deferredRetryMs = retryDelay(attempts + 1)
       logEvent("reconciliation", "deferred", {
         owner: project.owner,
@@ -1283,14 +1326,35 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
       if (stopped) return "done"
       let reconcileR: Awaited<ReturnType<typeof cloudflareDnsReconcile>>
       try {
-        reconcileR = await cloudflareDnsReconcile({
-          token: tokens.get(hostname)!,
-          hostname,
-          address,
-          timeoutMs: options.timeoutMs,
-          signal: controller.signal,
-          ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
-        })
+        const pagesDomain = pages.find((domain) => domain.hostname === hostname)
+        const adoptionKey = `${projectKeyValue(projectKey)}\u0000${hostname}`
+        const adopt = pagesDomain !== undefined && pendingAdoptions.get(adoptionKey) === pagesDomain.pagesProject
+        pendingAdoptions.delete(adoptionKey)
+        const tracked = trackingRecordFind(hostname, projectKey)
+        const anyTracked = trackingRecordFind(hostname)
+        if (
+          pagesDomain !== undefined &&
+          (ipHostnames.includes(hostname) ||
+            projectKeysForHostname(projects, hostname).some((key) => !projectKeyEqual(key, projectKey)) ||
+            (anyTracked !== undefined && (tracked === undefined || tracked.type.toUpperCase() !== "CNAME")))
+        ) {
+          reconcileR = createResultError(op, `Cloudflare DNS record ${hostname} has a conflicting managed claim`)
+        } else {
+          reconcileR = await cloudflareDnsReconcile({
+            token: tokens.get(hostname)!,
+            hostname,
+            ...(pagesDomain === undefined
+              ? { address: address! }
+              : {
+                  pagesProject: pagesDomain.pagesProject,
+                  ...(tracked === undefined ? {} : { managedRecordId: tracked.id }),
+                  ...(adopt ? { adopt: true } : {}),
+                }),
+            timeoutMs: options.timeoutMs,
+            signal: controller.signal,
+            ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+          })
+        }
       } catch {
         allOk = false
         logEvent("reconciliation", "failure", {
@@ -1346,7 +1410,11 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
       const existing = state.records.find(
         (record) => record.zoneId === reconcileR.data.zone.id && record.id === reconcileR.data.record.id,
       )
-      const snapshotOwners = projects === undefined ? [] : projectKeysForHostname(projects, hostname)
+      const snapshotOwners = pages.some((domain) => domain.hostname === hostname)
+        ? [projectKey]
+        : projects === undefined
+          ? []
+          : projectKeysForHostname(projects, hostname)
       const projectKeys =
         projects === undefined
           ? [...(existing?.projectKeys ?? []), projectKey]
@@ -1423,6 +1491,9 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
         ? requested
         : projects.find((project) => projectKeyValue(project) === keyValue)
     if (desired === undefined) {
+      for (const adoptionKey of pendingAdoptions.keys()) {
+        if (adoptionKey.startsWith(`${keyValue}\u0000`)) pendingAdoptions.delete(adoptionKey)
+      }
       if (projectsR.success && projects === undefined && options.repositoryProjectsCurrent !== undefined)
         return "failed"
       if (options.tracking !== undefined) {
@@ -1434,6 +1505,16 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
       statusErrorsClear((entry) => entry.owner === deletedKey.owner && entry.project === deletedKey.name)
       if (pendingProjects.get(keyValue)?.sequence === sequence) pendingProjects.delete(keyValue)
       return "done"
+    }
+
+    for (const [adoptionKey, pagesProject] of pendingAdoptions) {
+      if (!adoptionKey.startsWith(`${keyValue}\u0000`)) continue
+      const hostname = adoptionKey.slice(keyValue.length + 1)
+      if (
+        !desired.pagesDomains?.some((domain) => domain.hostname === hostname && domain.pagesProject === pagesProject)
+      ) {
+        pendingAdoptions.delete(adoptionKey)
+      }
     }
 
     if (options.tracking !== undefined) {
@@ -1648,6 +1729,17 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
     projectQueueSet(project)
   }
 
+  function projectPagesDomainAdopt(project: Project, hostname: string): Result<void> {
+    if (!active || !started || stopped || options.tracking === undefined) {
+      return createResultError(op, "Pages DNS adoption requires a running DNS queue with tracking")
+    }
+    const domain = project.pagesDomains?.find((entry) => entry.hostname === hostname)
+    if (domain === undefined) return createResultError(op, "Pages domain is not in the project desired state")
+    pendingAdoptions.set(`${projectKeyValue(project)}\u0000${hostname}`, domain.pagesProject)
+    projectQueueSet(project)
+    return createResult(undefined)
+  }
+
   function projectDeleteAfterPersistence(project: Project): void {
     if (!active || !started || stopped) return
     // No timer arm here: the drain below runs immediately, and any deferral
@@ -1736,6 +1828,7 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
     controller.abort()
     intervalClear()
     pendingProjects.clear()
+    pendingAdoptions.clear()
     pendingDeletions.clear()
     pendingDeletionOwners.clear()
     const current = drainPromise
@@ -1754,6 +1847,7 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
     status,
     projectCreateAfterPersistence,
     projectEditAfterPersistence,
+    projectPagesDomainAdopt,
     projectDeleteAfterPersistence,
   })
 }

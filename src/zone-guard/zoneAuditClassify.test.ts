@@ -60,6 +60,39 @@ describe("zoneAuditClassify", () => {
     ])
   })
 
+  test("allows only tracked Pages CNAMEs matching the owning project's desired hostname and target", () => {
+    const project = {
+      ...row("site", "other.fixture.example", "private"),
+      pagesDomains: [{ hostname: "site.fixture.example", pagesProject: "fixture-pages", purpose: "primary" as const }],
+    }
+    const trackedRecord = {
+      ...record("pages", "site.fixture.example", "CNAME", "fixture-pages.pages.dev", true),
+      zoneId: "zone",
+      zoneName: zone,
+      projectKeys: [{ owner: project.owner, name: project.name }],
+    }
+    const run = (dnsRecord: CloudflareDnsRecord, tracking = [trackedRecord], projects = [project]) =>
+      classify({ records: [dnsRecord], trackedRecords: tracking, projects })[0]!
+    expect(
+      run(record("pages", "SITE.fixture.example.", "CNAME", "FIXTURE-PAGES.pages.dev.", true)).classification,
+    ).toBe("allowed")
+    expect(
+      run(record("untracked", "site.fixture.example", "CNAME", "fixture-pages.pages.dev", true)).classification,
+    ).toBe("violation")
+    expect(run(record("pages", "site.fixture.example", "CNAME", "other.pages.dev", true)).classification).toBe(
+      "violation",
+    )
+    expect(
+      run(record("pages", "site.fixture.example", "CNAME", "fixture-pages.pages.dev", true), [
+        { ...trackedRecord, projectKeys: [{ owner: "other", name: "site" }] },
+      ]).classification,
+    ).toBe("violation")
+    expect(
+      run(record("pages", "site.fixture.example", "CNAME", "fixture-pages.pages.dev", true), [trackedRecord], [])
+        .classification,
+    ).toBe("violation")
+  })
+
   test("report-only and allow-list entries win over every violation rule", () => {
     expect(
       verdicts({

@@ -160,6 +160,7 @@ export function projectRegistryDaemonZoneGuardCreate(options: ZoneGuardOptions):
       zone,
       records: recordsR.data.records,
       trackedRecordIds: trackingR.data.records.filter((record) => record.zoneId === zoneId).map((record) => record.id),
+      trackedRecords: trackingR.data.records.filter((record) => record.zoneId === zoneId),
       projects: snapshotR.data.projects,
       caddyPublicHostnames: caddyLiveHostnames(caddyR.data),
       allowedHostnames: options.config.allowedHostnames,
