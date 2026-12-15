@@ -2667,4 +2667,97 @@ describe("projectRegistryCliRun", () => {
     expect(deleteExit).toBe(0)
     expect(deleteStdout.join("")).toBe(`deleted david/site\n${dnsNote}`)
   })
+
+  test("manages Pages domains through the owner-scoped API with the current revision", async () => {
+    const requests: Array<{ path: string; method: string; body?: unknown }> = []
+    const stdout: string[] = []
+    const domain = { hostname: "site.example.test", pagesProject: "site", purpose: "primary" }
+    const options = {
+      environment: { USER: "tim" },
+      requestFetch: async (input: string | URL | Request, init?: RequestInit) => {
+        const method = init?.method ?? "GET"
+        requests.push({
+          path: new URL(String(input)).pathname,
+          method,
+          body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
+        })
+        if (method === "GET")
+          return Response.json({ success: true, data: { revision: "current", pagesDomains: [domain] } })
+        if (String(input).endsWith("/adopt")) {
+          return Response.json({
+            success: true,
+            data: { key: { owner: "shared", name: "site" }, domain, queued: true },
+          })
+        }
+        return Response.json({ success: true, data: { ...mutation("edit"), key: { owner: "shared", name: "site" } } })
+      },
+      stdout: (text: string) => stdout.push(text),
+    }
+    const base = "/api/v1/users/shared/projects/site/pages-domains"
+
+    expect(await projectRegistryCliRun(["project", "pages-domain", "list", "site", "--owner", "shared"], options)).toBe(
+      0,
+    )
+    expect(
+      await projectRegistryCliRun(
+        ["project", "pages-domain", "add", "site", "site.example.test", "--pages-project", "site", "--owner", "shared"],
+        options,
+      ),
+    ).toBe(0)
+    expect(
+      await projectRegistryCliRun(
+        ["project", "pages-domain", "remove", "site", "site.example.test", "--owner", "shared"],
+        options,
+      ),
+    ).toBe(0)
+    expect(
+      await projectRegistryCliRun(
+        ["project", "pages-domain", "adopt", "site", "site.example.test", "--owner", "shared"],
+        options,
+      ),
+    ).toBe(0)
+
+    expect(requests).toEqual([
+      { path: base, method: "GET", body: undefined },
+      { path: base, method: "GET", body: undefined },
+      { path: base, method: "POST", body: { expectedRevision: "current", ...domain } },
+      { path: base, method: "GET", body: undefined },
+      { path: `${base}/site.example.test`, method: "DELETE", body: { expectedRevision: "current" } },
+      { path: `${base}/site.example.test/adopt`, method: "POST", body: undefined },
+    ])
+    expect(stdout[0]).toBe("site.example.test\tsite.pages.dev\tprimary\n")
+    expect(stdout[1]).toContain("added Pages domain shared/site: site.example.test")
+    expect(stdout[2]).toContain("removed Pages domain shared/site: site.example.test")
+    expect(stdout[3]).toContain("queued adoption of Pages domain shared/site: site.example.test")
+  })
+
+  test("defaults Pages domain commands to the current user and reports API errors", async () => {
+    const paths: string[] = []
+    const stderr: string[] = []
+    const exit = await projectRegistryCliRun(["project", "pages-domain", "list", "site", "--json"], {
+      environment: { USER: "tim" },
+      requestFetch: async (input) => {
+        paths.push(new URL(String(input)).pathname)
+        return Response.json(
+          {
+            success: false,
+            error: { code: "projects.forbidden", message: "Access is forbidden.", op: "x", status: 403 },
+          },
+          { status: 403 },
+        )
+      },
+      stderr: (text) => stderr.push(text),
+    })
+
+    expect(exit).toBe(1)
+    expect(paths).toEqual(["/api/v1/users/tim/projects/site/pages-domains"])
+    expect(stderr.join("")).toContain("projects.forbidden")
+  })
+
+  test("documents Pages domain commands in help", async () => {
+    const { projectRegistryCliHelp } = await import("./projectRegistryCliHelp.js")
+
+    expect(projectRegistryCliHelp).toContain("project pages-domain add <name> <hostname> --pages-project <project>")
+    expect(projectRegistryCliHelp).toContain("project pages-domain adopt <name> <hostname>")
+  })
 })

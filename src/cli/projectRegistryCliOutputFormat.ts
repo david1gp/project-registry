@@ -2,6 +2,7 @@ import * as a from "valibot"
 import { createResult, createResultError, type Result } from "#result"
 import { projectFilter } from "../project/projectFilter.js"
 import { projectLabelsSchema } from "../project/projectLabelsSchema.js"
+import { projectPagesDomainSchema } from "../project/projectPagesDomainSchema.js"
 import { projectServiceOwnershipSchema } from "../project/projectServiceOwnershipSchema.js"
 import { type HistoryPushStatus, historyPushStatusSchema } from "../project-store/historyPushStatusSchema.js"
 import { projectRegistryVersion } from "../projectRegistryVersion.js"
@@ -64,6 +65,15 @@ const mutationSchema = a.looseObject({
     status: a.picklist(["not-requested", "queued", "pushed", "failed"]),
     errorMessage: a.optional(a.string()),
   }),
+})
+const pagesDomainListSchema = a.object({
+  revision: a.string(),
+  pagesDomains: a.array(projectPagesDomainSchema),
+})
+const pagesDomainAdoptSchema = a.object({
+  key: a.object({ owner: a.string(), name: a.string() }),
+  domain: projectPagesDomainSchema,
+  queued: a.literal(true),
 })
 const userDefaultDomainSchema = a.looseObject({
   owner: a.string(),
@@ -340,6 +350,24 @@ export function projectRegistryCliOutputFormat(
     }
     parsedData = parsedR.data
   }
+  if (command.kind === "project-pages-domain-list") {
+    const parsedR = dataParse(pagesDomainListSchema, data, "Pages domain list")
+    if (!parsedR.success) return parsedR
+    parsedData = parsedR.data
+  }
+  if (command.kind === "project-pages-domain-add" || command.kind === "project-pages-domain-remove") {
+    const parsedR = dataParse(mutationSchema, data, "Pages domain mutation")
+    if (!parsedR.success) return parsedR
+    if (parsedR.data.action !== "edit") {
+      return createResultError("projectRegistryCliOutputFormat", "project-registryd returned mismatched mutation data.")
+    }
+    parsedData = parsedR.data
+  }
+  if (command.kind === "project-pages-domain-adopt") {
+    const parsedR = dataParse(pagesDomainAdoptSchema, data, "Pages domain adoption")
+    if (!parsedR.success) return parsedR
+    parsedData = parsedR.data
+  }
   if (command.kind === "user-default-domain-get") {
     const parsedR = dataParse(userDefaultDomainSchema, data, "user default-domain")
     if (!parsedR.success) return parsedR
@@ -489,6 +517,28 @@ export function projectRegistryCliOutputFormat(
     const verb = mutation.changed ? "deleted service" : "unchanged service"
     return createResult(
       `${verb} ${mutation.key.owner}/${mutation.key.name}/${command.service}\nRegistry saved; DNS changes, when enabled, run asynchronously. Use project-registry status to check DNS.\n`,
+    )
+  }
+  if (command.kind === "project-pages-domain-list") {
+    const list = parsedData as a.InferOutput<typeof pagesDomainListSchema>
+    if (list.pagesDomains.length === 0) return createResult("No Pages domains.\n")
+    return createResult(
+      `${list.pagesDomains.map((domain) => `${domain.hostname}\t${domain.pagesProject}.pages.dev\t${domain.purpose}`).join("\n")}\n`,
+    )
+  }
+  if (command.kind === "project-pages-domain-add" || command.kind === "project-pages-domain-remove") {
+    const mutation = parsedData as a.InferOutput<typeof mutationSchema>
+    const verb = command.kind === "project-pages-domain-add" ? "added" : "removed"
+    const target = `${mutation.key.owner}/${mutation.key.name}: ${command.hostname}`
+    if (!mutation.changed) return createResult(`unchanged Pages domain ${target}\n`)
+    return createResult(
+      `${verb} Pages domain ${target}\nRegistry saved; the CNAME is reconciled asynchronously. Use project-registry status to check DNS.\n`,
+    )
+  }
+  if (command.kind === "project-pages-domain-adopt") {
+    const adoption = parsedData as a.InferOutput<typeof pagesDomainAdoptSchema>
+    return createResult(
+      `queued adoption of Pages domain ${adoption.key.owner}/${adoption.key.name}: ${adoption.domain.hostname}\nA conflicting record is never overwritten. Use project-registry status to check DNS.\n`,
     )
   }
   if (command.kind === "user-default-domain-get") {

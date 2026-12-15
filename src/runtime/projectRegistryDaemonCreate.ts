@@ -1608,6 +1608,7 @@ export function projectRegistryDaemonCreate(options: ProjectRegistryDaemonOption
           }
         : {}),
       projectEditAfterPersistence,
+      projectPagesDomainAdopt: (project, hostname) => cloudflareDns.projectPagesDomainAdopt(project, hostname),
       zoneGuard,
       projectDeleteAfterPersistence: (project) => {
         managedServicesSchedule()

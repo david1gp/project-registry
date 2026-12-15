@@ -50,6 +50,10 @@ import { projectLocalCaddyEntries } from "../project/projectLocalCaddyEntries.js
 import { projectMove } from "../project/projectMove.js"
 import { projectOrganize } from "../project/projectOrganize.js"
 import { projectOwnerAuthorize } from "../project/projectOwnerAuthorize.js"
+import { projectPagesDomainAdd } from "../project/projectPagesDomainAdd.js"
+import { projectPagesDomainAdopt } from "../project/projectPagesDomainAdopt.js"
+import { projectPagesDomainList } from "../project/projectPagesDomainList.js"
+import { projectPagesDomainRemove } from "../project/projectPagesDomainRemove.js"
 import type { ProjectPortRange } from "../project/projectPortNext.js"
 import { projectServiceDelete } from "../project/projectServiceDelete.js"
 import { type ProjectStaticAclRepairOptions, projectStaticAclRepair } from "../project/projectStaticAclRepair.js"
@@ -105,6 +109,7 @@ type ApiHandlerOptions = {
   projectCreateAfterPersistence?: (project: Project, options: { noDns: boolean }) => void
   projectEditAfterPersistence?: (previous: Project, project: Project) => void
   projectDeleteAfterPersistence?: (project: Project) => void
+  projectPagesDomainAdopt?: (project: Project, hostname: string) => Result<void>
   projectOrganizeAfterPersistence?: () => void
   zoneGuard?: Pick<ProjectRegistryDaemonZoneGuard, "audit">
 }
@@ -117,6 +122,9 @@ type ApiRoute =
   | { kind: "docs-publication"; legacy: false; owner: string }
   | { kind: "project"; legacy: boolean; owner?: string; name: string }
   | { kind: "project-service"; legacy: false; owner: string; name: string; service: string }
+  | { kind: "project-pages-domains"; legacy: false; owner: string; name: string }
+  | { kind: "project-pages-domain"; legacy: false; owner: string; name: string; hostname: string }
+  | { kind: "project-pages-domain-adopt"; legacy: false; owner: string; name: string; hostname: string }
   | { kind: "project-by-port"; legacy: true; port: number }
   | { kind: "access-logs"; legacy: false; owner: string; name: string }
   | { kind: "route-check"; legacy: false; owner?: string; name: string }
@@ -342,6 +350,28 @@ function routeParse(path: string, method: string): ApiRoute | undefined {
     return { kind: "docs", legacy: false, owner, name }
   }
 
+  const versionedPagesDomains = path.match(/^\/api\/v1\/users\/([^/]+)\/projects\/([^/]+)\/pages-domains$/)
+  if (versionedPagesDomains !== null) {
+    const owner = segmentDecode(versionedPagesDomains[1]!, ownerPattern)
+    const name = segmentDecode(versionedPagesDomains[2]!, projectNamePattern)
+    if (owner === undefined || name === undefined) return undefined
+    return { kind: "project-pages-domains", legacy: false, owner, name }
+  }
+
+  const versionedPagesDomain = path.match(
+    /^\/api\/v1\/users\/([^/]+)\/projects\/([^/]+)\/pages-domains\/([^/]+?)(\/adopt)?$/,
+  )
+  if (versionedPagesDomain !== null) {
+    const owner = segmentDecode(versionedPagesDomain[1]!, ownerPattern)
+    const name = segmentDecode(versionedPagesDomain[2]!, projectNamePattern)
+    const hostname = segmentDecode(versionedPagesDomain[3]!, zonePattern)
+    if (owner === undefined || name === undefined || hostname === undefined) return undefined
+    if (versionedPagesDomain[4] !== undefined) {
+      return { kind: "project-pages-domain-adopt", legacy: false, owner, name, hostname }
+    }
+    return { kind: "project-pages-domain", legacy: false, owner, name, hostname }
+  }
+
   const versionedService = path.match(/^\/api\/v1\/users\/([^/]+)\/projects\/([^/]+)\/services\/([^/]+)$/)
   if (versionedService !== null) {
     const owner = segmentDecode(versionedService[1]!, ownerPattern)
@@ -461,6 +491,9 @@ function routeRequiresProjectAccess(route: ApiRoute): boolean {
     route.kind === "docs-publication" ||
     route.kind === "project" ||
     route.kind === "project-service" ||
+    route.kind === "project-pages-domains" ||
+    route.kind === "project-pages-domain" ||
+    route.kind === "project-pages-domain-adopt" ||
     route.kind === "project-by-port" ||
     route.kind === "access-logs" ||
     route.kind === "route-check" ||
@@ -580,6 +613,9 @@ function accessLogErrorResponse(result: ResultFailure): Response {
 
 function routeMethods(route: ApiRoute): readonly string[] {
   if (route.kind === "project-service") return ["DELETE"]
+  if (route.kind === "project-pages-domains") return ["GET", "POST"]
+  if (route.kind === "project-pages-domain") return ["DELETE"]
+  if (route.kind === "project-pages-domain-adopt") return ["POST"]
   if (route.kind === "fix-acl") return ["POST"]
   if (route.kind === "projects") return route.legacy ? ["GET"] : ["GET", "POST"]
   if (route.kind === "organization" || route.kind === "project-move") return ["POST"]
@@ -2010,6 +2046,48 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
         return resultErrorResponse(applicationR, false, "caddy")
       }
       return jsonResponse({ success: true, data: mutationR.data }, 201)
+    }
+
+    if (route.kind === "project-pages-domains" && request.method === "GET") {
+      const listR = await projectPagesDomainList(useCaseOptions, { owner, name: route.name })
+      if (!listR.success) return resultErrorResponse(listR, false, "projects")
+      return successResponse(listR.data)
+    }
+
+    if (route.kind === "project-pages-domains" || route.kind === "project-pages-domain") {
+      const body = await requestBodyJson(request, false)
+      if (body instanceof Response) return body
+      const key = { owner, name: route.name }
+      // Pages domains only change DNS state, so the Caddy application is not regenerated.
+      const mutationR =
+        route.kind === "project-pages-domains"
+          ? await projectPagesDomainAdd(
+              useCaseOptions,
+              key,
+              body,
+              expectedRevision(body),
+              options.projectEditAfterPersistence,
+            )
+          : await projectPagesDomainRemove(
+              useCaseOptions,
+              key,
+              route.hostname,
+              expectedRevision(body),
+              options.projectEditAfterPersistence,
+            )
+      if (!mutationR.success) return resultErrorResponse(mutationR, false, "projects")
+      return successResponse(mutationR.data)
+    }
+
+    if (route.kind === "project-pages-domain-adopt") {
+      const adoptR = await projectPagesDomainAdopt(
+        useCaseOptions,
+        { owner, name: route.name },
+        route.hostname,
+        options.projectPagesDomainAdopt,
+      )
+      if (!adoptR.success) return resultErrorResponse(adoptR, false, "projects")
+      return successResponse(adoptR.data)
     }
 
     if (route.kind === "project-service") {

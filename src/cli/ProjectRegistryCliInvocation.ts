@@ -1,3 +1,4 @@
+import type { ProjectPagesDomain } from "../project/projectPagesDomainSchema.js"
 import type { ProjectServiceOwnership } from "../project/projectServiceOwnershipSchema.js"
 import type { ProjectRegistryCliCaddyOptions } from "./ProjectRegistryCliCaddyOptions.js"
 import type { ProjectServicesManagedPatch } from "./projectServicesManagedApply.js"
@@ -52,6 +53,10 @@ export type ProjectRegistryCliInvocation = {
     | { kind: "project-delete"; name: string; owner?: string }
     | { kind: "project-service-delete"; name: string; service: string; owner?: string }
     | { kind: "project-fix-acl"; name: string }
+    | { kind: "project-pages-domain-list"; name: string; owner?: string }
+    | ({ kind: "project-pages-domain-add"; name: string; owner?: string } & ProjectPagesDomain)
+    | { kind: "project-pages-domain-remove"; name: string; hostname: string; owner?: string }
+    | { kind: "project-pages-domain-adopt"; name: string; hostname: string; owner?: string }
     | { kind: "perms"; project?: string; all?: true; apply?: true }
     | { kind: "project-delete-by-port"; port: number }
     | { kind: "project-history"; name: string; limit?: number; owner?: string }

@@ -384,6 +384,10 @@ async function commandRequest(
     command.kind !== "project-delete" &&
     command.kind !== "project-service-delete" &&
     command.kind !== "project-fix-acl" &&
+    command.kind !== "project-pages-domain-list" &&
+    command.kind !== "project-pages-domain-add" &&
+    command.kind !== "project-pages-domain-remove" &&
+    command.kind !== "project-pages-domain-adopt" &&
     command.kind !== "project-delete-by-port" &&
     command.kind !== "docs" &&
     command.kind !== "docs-local" &&
@@ -495,6 +499,52 @@ async function commandRequest(
       socketPath,
       `/api/v1/users/${ownerPath}/projects/${encodeURIComponent(command.name)}/fix-acl`,
       { method: "POST" },
+      requestFetch,
+    )
+  }
+
+  if (
+    command.kind === "project-pages-domain-list" ||
+    command.kind === "project-pages-domain-add" ||
+    command.kind === "project-pages-domain-remove" ||
+    command.kind === "project-pages-domain-adopt"
+  ) {
+    const path = `/api/v1/users/${ownerPath}/projects/${encodeURIComponent(command.name)}/pages-domains`
+    if (command.kind === "project-pages-domain-list") {
+      return projectRegistryCliRequest(socketPath, path, {}, requestFetch)
+    }
+    if (command.kind === "project-pages-domain-adopt") {
+      return projectRegistryCliRequest(
+        socketPath,
+        `${path}/${encodeURIComponent(command.hostname)}/adopt`,
+        { method: "POST" },
+        requestFetch,
+      )
+    }
+    const currentR = await projectRegistryCliRequest(socketPath, path, {}, requestFetch)
+    if (!currentR.success) return currentR
+    const revisionR = revisionParse(currentR.data)
+    if (!revisionR.success) return revisionR
+    if (command.kind === "project-pages-domain-add") {
+      return projectRegistryCliRequest(
+        socketPath,
+        path,
+        {
+          method: "POST",
+          body: {
+            expectedRevision: revisionR.data,
+            hostname: command.hostname,
+            pagesProject: command.pagesProject,
+            purpose: command.purpose,
+          },
+        },
+        requestFetch,
+      )
+    }
+    return projectRegistryCliRequest(
+      socketPath,
+      `${path}/${encodeURIComponent(command.hostname)}`,
+      { method: "DELETE", body: { expectedRevision: revisionR.data } },
       requestFetch,
     )
   }

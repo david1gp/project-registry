@@ -1,6 +1,10 @@
 import * as a from "valibot"
 import { createResult, createResultError, type Result } from "#result"
+import { projectDomainNormalize } from "../project/projectDomainNormalize.js"
 import { projectDomainValidate } from "../project/projectDomainValidate.js"
+import { projectPagesDomainHostnameSchema } from "../project/projectPagesDomainHostnameSchema.js"
+import { projectPagesDomainPagesProjectSchema } from "../project/projectPagesDomainPagesProjectSchema.js"
+import { type ProjectPagesDomain, projectPagesDomainSchema } from "../project/projectPagesDomainSchema.js"
 import { projectServiceDevCommandValidate } from "../project/projectServiceDevCommandValidate.js"
 import { projectServiceEnvFileValidate } from "../project/projectServiceEnvFileValidate.js"
 import {
@@ -97,6 +101,8 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
   let scheduleRandomDelay: string | undefined
   let stateFile: string | undefined
   let stateDir: string | undefined
+  let pagesProject: string | undefined
+  let pagesPurpose: ProjectPagesDomain["purpose"] | undefined
   let kind: "proxy" | "static" | "redirect" | undefined
   let redirectTo: string | undefined
   let access: "internal" | "external" | undefined
@@ -214,6 +220,8 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
       "-n",
       "--state-file",
       "--state-dir",
+      "--pages-project",
+      "--purpose",
     ]
     const option = optionNames.find((name) => argument === name || argument.startsWith(`${name}=`))
     if (option !== undefined) {
@@ -424,6 +432,22 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
         stateDir = value
         continue
       }
+      if (option === "--pages-project") {
+        if (!a.safeParse(projectPagesDomainPagesProjectSchema, value).success) {
+          return createResultError(
+            op,
+            "Option --pages-project requires a Cloudflare Pages project name (lowercase letters, digits, hyphens; not a .pages.dev hostname).",
+          )
+        }
+        pagesProject = value
+        continue
+      }
+      if (option === "--purpose") {
+        const purposeR = a.safeParse(projectPagesDomainSchema.entries.purpose, value)
+        if (!purposeR.success) return createResultError(op, "Option --purpose must be primary or www-redirect.")
+        pagesPurpose = purposeR.output
+        continue
+      }
       if (option === "--redirect-to") {
         if (value === undefined || value.startsWith("-"))
           return createResultError(op, "Option --redirect-to requires a URL.")
@@ -628,6 +652,65 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
   if (force && subject !== "regenerate") return createResultError(op, "Option --force is only valid with regenerate.")
   if (fix && !(subject === "zone" && action === "audit"))
     return createResultError(op, "Option --fix is only valid with zone audit.")
+  const pagesDomainCommand = subject === "project" && action === "pages-domain"
+  if ((pagesProject !== undefined || pagesPurpose !== undefined) && !(pagesDomainCommand && value === "add"))
+    return createResultError(op, "Options --pages-project and --purpose are only valid for project pages-domain add.")
+  if (pagesDomainCommand) {
+    const usage =
+      "Usage: project pages-domain list <name> | add <name> <hostname> --pages-project <project> [--purpose primary|www-redirect] | remove <name> <hostname> | adopt <name> <hostname> [--owner <owner>]."
+    const [name, hostnameInput, ...rest] = extra
+    const needsHostname = value === "add" || value === "remove" || value === "adopt"
+    if (
+      (value !== "list" && !needsHostname) ||
+      name === undefined ||
+      rest.length !== 0 ||
+      (value === "list") !== (hostnameInput === undefined) ||
+      limit !== undefined ||
+      hasMutationOptions ||
+      before !== undefined ||
+      hasStateOptions ||
+      ttlMs !== undefined ||
+      hasHttp
+    )
+      return createResultError(op, usage)
+    if (!projectNamePattern.test(name)) return projectNameError(op)
+    const ownerField = owner === undefined ? {} : { owner }
+    if (value === "list") {
+      return createResult({ command: { kind: "project-pages-domain-list", name, ...ownerField }, json, socket })
+    }
+    const hostname = projectDomainNormalize(hostnameInput ?? "")
+    if (!a.safeParse(projectPagesDomainHostnameSchema, hostname).success) {
+      return createResultError(
+        op,
+        "Pages domain hostname must be a DNS name with at least two labels and must not be a .pages.dev hostname.",
+      )
+    }
+    if (value === "add") {
+      if (pagesProject === undefined) return createResultError(op, "Option --pages-project is required for add.")
+      return createResult({
+        command: {
+          kind: "project-pages-domain-add",
+          name,
+          ...ownerField,
+          hostname,
+          pagesProject,
+          purpose: pagesPurpose ?? "primary",
+        },
+        json,
+        socket,
+      })
+    }
+    return createResult({
+      command: {
+        kind: value === "remove" ? "project-pages-domain-remove" : "project-pages-domain-adopt",
+        name,
+        ...ownerField,
+        hostname,
+      },
+      json,
+      socket,
+    })
+  }
   if (subject === "zone") {
     if (
       action !== "audit" ||

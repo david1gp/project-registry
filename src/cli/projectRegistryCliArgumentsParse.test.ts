@@ -685,4 +685,59 @@ describe("projectRegistryCliArgumentsParse", () => {
 
     expect(projectRegistryCliHelp).toContain("project delete <name> [--service <id>]")
   })
+
+  test("parses managed Pages domain commands with defaults and an explicit owner", () => {
+    const parse = (...args: string[]) => {
+      const parsed = projectRegistryCliArgumentsParse(["project", "pages-domain", ...args])
+      return parsed.success ? parsed.data.command : parsed.errorMessage
+    }
+    expect(parse("list", "freewebkatalog", "--owner", "shared")).toEqual({
+      kind: "project-pages-domain-list",
+      name: "freewebkatalog",
+      owner: "shared",
+    })
+    expect(
+      parse("add", "freewebkatalog", "FreeWebKatalog.Contentoren.de.", "--pages-project", "freewebkatalog"),
+    ).toEqual({
+      kind: "project-pages-domain-add",
+      name: "freewebkatalog",
+      hostname: "freewebkatalog.contentoren.de",
+      pagesProject: "freewebkatalog",
+      purpose: "primary",
+    })
+    expect(
+      parse("add", "site", "www.example.test", "--pages-project=site-www-redirect", "--purpose", "www-redirect"),
+    ).toMatchObject({ purpose: "www-redirect", pagesProject: "site-www-redirect" })
+    expect(parse("remove", "site", "example.test", "--owner", "shared")).toEqual({
+      kind: "project-pages-domain-remove",
+      name: "site",
+      hostname: "example.test",
+      owner: "shared",
+    })
+    expect(parse("adopt", "site", "example.test")).toEqual({
+      kind: "project-pages-domain-adopt",
+      name: "site",
+      hostname: "example.test",
+    })
+  })
+
+  test("rejects malformed Pages domain commands and Pages options on other commands", () => {
+    const invalid = [
+      ["project", "pages-domain"],
+      ["project", "pages-domain", "list"],
+      ["project", "pages-domain", "list", "site", "example.test"],
+      ["project", "pages-domain", "add", "site", "example.test"],
+      ["project", "pages-domain", "add", "site", "example.test", "--pages-project", "x.pages.dev"],
+      ["project", "pages-domain", "add", "site", "app.pages.dev", "--pages-project", "x"],
+      ["project", "pages-domain", "add", "site", "localhost", "--pages-project", "x"],
+      ["project", "pages-domain", "add", "site", "example.test", "--pages-project", "x", "--purpose", "other"],
+      ["project", "pages-domain", "remove", "site"],
+      ["project", "pages-domain", "remove", "site", "example.test", "--pages-project", "x"],
+      ["project", "pages-domain", "adopt", "site", "example.test", "--service", "web"],
+      ["project", "pages-domain", "bogus", "site", "example.test"],
+      ["project", "edit", "site", "--pages-project", "x"],
+      ["project", "list", "--purpose", "primary"],
+    ]
+    for (const args of invalid) expect(projectRegistryCliArgumentsParse(args).success).toBe(false)
+  })
 })

@@ -8,6 +8,10 @@ Commands:
   project delete <name> [--service <id>] [--owner <owner>]
   project move <name> --owner <from> --to-owner <to> [--source-path-rewrite <fromPrefix>=<toPrefix>]
   project fix-acl <name>
+  project pages-domain list <name> [--owner <owner>]
+  project pages-domain add <name> <hostname> --pages-project <project> [--purpose primary|www-redirect] [--owner <owner>]
+  project pages-domain remove <name> <hostname> [--owner <owner>]
+  project pages-domain adopt <name> <hostname> [--owner <owner>]
   perms [project] [--all] [--apply]
   delete --port <port>
   project history <name> [--owner <owner>] [--limit <n>]
@@ -80,6 +84,14 @@ Project create/edit options:
   --autostart | --no-autostart
                               Enable/disable the managed service at boot; required for the first definition
   --flush-interval <number>  Reverse proxy flush interval (-1 for immediate)
+
+Managed Cloudflare Pages domains:
+  project pages-domain add records the desired CNAME <hostname> -> <project>.pages.dev (proxied) with the project;
+  the daemon reconciles it and refuses to overwrite a record it does not manage (conflicts show in status).
+  --pages-project <project>   Cloudflare Pages project name (not a .pages.dev hostname)
+  --purpose <primary|www-redirect>  Role of the hostname (default primary)
+  remove deletes the managed CNAME; adopt takes over an existing CNAME that already matches the target.
+  Projects under shared ownership need --owner shared.
 
 Cloudflare credentials:
   user cloudflare-token set --token-stdin

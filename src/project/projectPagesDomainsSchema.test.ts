@@ -25,6 +25,7 @@ describe("managed Pages domains", () => {
       [{ ...domain, pagesProject: "other.pages.dev" }],
       [{ ...domain, hostname: "*.example.test" }],
       [{ ...domain, hostname: "EXAMPLE.test" }],
+      [{ ...domain, hostname: "fixture-project.pages.dev" }],
       [domain, { ...domain, purpose: "www-redirect" }],
     ])
       expect(a.safeParse(projectPagesDomainsSchema, domains).success).toBe(false)

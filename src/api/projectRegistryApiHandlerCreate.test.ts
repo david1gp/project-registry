@@ -4041,6 +4041,332 @@ describe("project service delete API", () => {
   })
 })
 
+describe("project Pages domain API", () => {
+  const sharedPath = "/api/v1/users/shared/projects/freewebkatalog/pages-domains"
+  const primary = {
+    hostname: "freewebkatalog.contentoren.de",
+    pagesProject: "freewebkatalog",
+    purpose: "primary",
+  } as const
+  const wwwRedirect = {
+    hostname: "www.freewebkatalog.contentoren.de",
+    pagesProject: "freewebkatalog-www-redirect",
+    purpose: "www-redirect",
+  } as const
+
+  function sharedProjectAdd(repository: RepositoryFake, pagesDomains: unknown[] = []): void {
+    const canonicalR = projectMigrate({
+      schemaVersion: 2,
+      owner: "shared",
+      name: "freewebkatalog",
+      services: [],
+      ...(pagesDomains.length === 0 ? {} : { pagesDomains }),
+    })
+    if (!canonicalR.success) throw new Error(canonicalR.errorMessage)
+    repository.projects.push(canonicalR.data)
+  }
+
+  function memberAccess(role: "shared-member" | "reader-all" | "writer-all" | undefined) {
+    return async (username: string) =>
+      createResult<ProjectAccess>({
+        actorResolve: async () => createResult({ subject: `${username}-subject`, username, role: "own" as const }),
+        ownerRoleResolve: async (owner) =>
+          createResult(owner === "shared" ? role : username === owner ? "own" : undefined),
+      })
+  }
+
+  function pagesDomainsOf(repository: RepositoryFake): unknown {
+    const stored = repository.projects.find(
+      (project) => project.owner === "shared" && project.name === "freewebkatalog",
+    )
+    const canonicalR = projectMigrate(stored)
+    return canonicalR.success ? canonicalR.data.pagesDomains : undefined
+  }
+
+  test("adds, lists, and removes domains for a shared-project member and notifies the DNS hooks", async () => {
+    const repository = repositoryCreate()
+    sharedProjectAdd(repository)
+    const application = caddyApplicationCreate()
+    const edits: { previous: unknown; next: unknown }[] = []
+    const handler = projectRegistryApiHandlerCreate({
+      repository,
+      caddyApplication: application,
+      socketAccessResolve: memberAccess("shared-member"),
+      projectEditAfterPersistence: (previous, next) => edits.push({ previous, next }),
+    })
+    const tim = { transport: "unix", username: "tim" } as const
+
+    const added = await requestJson(handler, sharedPath, tim, "POST", { expectedRevision: revision, ...primary })
+    expect(added.response.status).toBe(200)
+    expect(added.body).toMatchObject({ success: true, data: { action: "edit", changed: true } })
+    expect(pagesDomainsOf(repository)).toEqual([primary])
+    expect(edits).toHaveLength(1)
+    expect((edits[0]!.next as Project).pagesDomains).toEqual([primary])
+    expect(application.projectChanges).toBe(0)
+
+    const second = await requestJson(handler, sharedPath, tim, "POST", {
+      expectedRevision: nextRevision,
+      ...wwwRedirect,
+    })
+    expect(second.response.status).toBe(200)
+    const listed = await requestJson(handler, sharedPath, tim)
+    expect(listed.body).toMatchObject({
+      success: true,
+      data: { revision: repository.revision, pagesDomains: [primary, wwwRedirect] },
+    })
+
+    const removed = await requestJson(handler, `${sharedPath}/${wwwRedirect.hostname}`, tim, "DELETE", {
+      expectedRevision: repository.revision,
+    })
+    expect(removed.response.status).toBe(200)
+    expect(pagesDomainsOf(repository)).toEqual([primary])
+    expect(edits).toHaveLength(3)
+  })
+
+  test("allows a Pages domain matching the same project's external service", async () => {
+    const repository = repositoryCreate()
+    const project = projectMigrate({
+      schemaVersion: 2,
+      owner: "shared",
+      name: "freewebkatalog",
+      services: [{ id: "default", ownership: "external", caddy: { port: 3030, domains: [primary.hostname] } }],
+    })
+    if (!project.success) throw new Error(project.errorMessage)
+    repository.projects.push(project.data)
+    const handler = projectRegistryApiHandlerCreate({
+      repository,
+      caddyApplication: caddyApplicationCreate(),
+      socketAccessResolve: memberAccess("shared-member"),
+    })
+    const result = await requestJson(handler, sharedPath, { transport: "unix", username: "tim" }, "POST", {
+      expectedRevision: revision,
+      ...primary,
+    })
+    expect(result.response.status).toBe(200)
+    expect(pagesDomainsOf(repository)).toEqual([primary])
+  })
+
+  test("removing the last domain clears the desired state", async () => {
+    const repository = repositoryCreate()
+    sharedProjectAdd(repository, [primary])
+    const handler = projectRegistryApiHandlerCreate({
+      repository,
+      caddyApplication: caddyApplicationCreate(),
+      socketAccessResolve: memberAccess("shared-member"),
+    })
+
+    const removed = await requestJson(
+      handler,
+      `${sharedPath}/${primary.hostname}`,
+      { transport: "unix", username: "tim" },
+      "DELETE",
+      {
+        expectedRevision: revision,
+      },
+    )
+
+    expect(removed.response.status).toBe(200)
+    expect(pagesDomainsOf(repository)).toBeUndefined()
+  })
+
+  test("identical re-adds are unchanged and do not notify DNS", async () => {
+    const repository = repositoryCreate()
+    sharedProjectAdd(repository, [primary])
+    let notified = 0
+    const handler = projectRegistryApiHandlerCreate({
+      repository,
+      caddyApplication: caddyApplicationCreate(),
+      socketAccessResolve: memberAccess("shared-member"),
+      projectEditAfterPersistence: () => {
+        notified += 1
+      },
+    })
+
+    const result = await requestJson(handler, sharedPath, { transport: "unix", username: "tim" }, "POST", {
+      expectedRevision: revision,
+      ...primary,
+    })
+
+    expect(result.body).toMatchObject({ success: true, data: { changed: false } })
+    expect(notified).toBe(0)
+  })
+
+  test("rejects non-members, read-only identities, and anonymous callers without changing state", async () => {
+    const repository = repositoryCreate()
+    sharedProjectAdd(repository)
+    const body = { expectedRevision: revision, ...primary }
+    const outsider = projectRegistryApiHandlerCreate({
+      repository,
+      caddyApplication: caddyApplicationCreate(),
+      socketAccessResolve: memberAccess(undefined),
+    })
+    const reader = projectRegistryApiHandlerCreate({
+      repository,
+      caddyApplication: caddyApplicationCreate(),
+      socketAccessResolve: memberAccess("reader-all"),
+    })
+
+    expect(
+      (await requestJson(outsider, sharedPath, { transport: "unix", username: "leo" }, "POST", body)).response.status,
+    ).toBe(403)
+    expect((await requestJson(outsider, sharedPath, { transport: "unix", username: "leo" })).response.status).toBe(403)
+    expect(
+      (await requestJson(reader, sharedPath, { transport: "unix", username: "ro" }, "POST", body)).response.status,
+    ).toBe(403)
+    expect(
+      (
+        await requestJson(
+          reader,
+          `${sharedPath}/${primary.hostname}/adopt`,
+          { transport: "unix", username: "ro" },
+          "POST",
+        )
+      ).response.status,
+    ).toBe(403)
+    expect((await requestJson(reader, sharedPath, { transport: "unix", username: "ro" })).response.status).toBe(200)
+    expect((await requestJson(reader, sharedPath, { transport: "http" }, "POST", body)).response.status).toBe(401)
+    expect(pagesDomainsOf(repository)).toBeUndefined()
+  })
+
+  test("rejects invalid targets, hostnames, and stale revisions", async () => {
+    const repository = repositoryCreate()
+    sharedProjectAdd(repository)
+    const handler = projectRegistryApiHandlerCreate({
+      repository,
+      caddyApplication: caddyApplicationCreate(),
+      socketAccessResolve: memberAccess("shared-member"),
+    })
+    const tim = { transport: "unix", username: "tim" } as const
+    for (const invalid of [
+      { ...primary, pagesProject: "other.pages.dev" },
+      { ...primary, hostname: "app.pages.dev" },
+      { ...primary, hostname: "*.contentoren.de" },
+      { ...primary, purpose: "other" },
+      { hostname: primary.hostname },
+    ]) {
+      const result = await requestJson(handler, sharedPath, tim, "POST", { expectedRevision: revision, ...invalid })
+      expect(result.response.status).toBe(400)
+      expect(result.body).toMatchObject({ success: false, error: { code: "request.invalid" } })
+    }
+    const stale = await requestJson(handler, sharedPath, tim, "POST", { expectedRevision: "c".repeat(40), ...primary })
+    expect(stale.response.status).toBe(409)
+    expect(stale.body).toMatchObject({ error: { code: "projects.revision-conflict" } })
+    expect(pagesDomainsOf(repository)).toBeUndefined()
+  })
+
+  test("refuses hostnames served by a project or owned by another project's Pages domains", async () => {
+    const repository = repositoryCreate()
+    sharedProjectAdd(repository)
+    const other = projectMigrate({
+      schemaVersion: 2,
+      owner: "shared",
+      name: "other",
+      services: [],
+      pagesDomains: [wwwRedirect],
+    })
+    if (!other.success) throw new Error(other.errorMessage)
+    repository.projects.push(other.data)
+    const handler = projectRegistryApiHandlerCreate({
+      repository,
+      caddyApplication: caddyApplicationCreate(),
+      socketAccessResolve: memberAccess("shared-member"),
+    })
+    const tim = { transport: "unix", username: "tim" } as const
+
+    const caddyServed = await requestJson(handler, sharedPath, tim, "POST", {
+      expectedRevision: revision,
+      ...primary,
+      hostname: "david.example",
+    })
+    const pagesOwned = await requestJson(handler, sharedPath, tim, "POST", {
+      expectedRevision: revision,
+      ...wwwRedirect,
+    })
+    expect(caddyServed.response.status).toBe(409)
+    expect(pagesOwned.response.status).toBe(409)
+    expect(pagesDomainsOf(repository)).toBeUndefined()
+
+    const different = await requestJson(handler, `${sharedPath.replace("freewebkatalog", "other")}`, tim, "POST", {
+      expectedRevision: revision,
+      ...wwwRedirect,
+      pagesProject: "changed",
+    })
+    expect(different.response.status).toBe(409)
+  })
+
+  test("reports unknown projects and domains as not found", async () => {
+    const repository = repositoryCreate()
+    sharedProjectAdd(repository)
+    const handler = projectRegistryApiHandlerCreate({
+      repository,
+      caddyApplication: caddyApplicationCreate(),
+      socketAccessResolve: memberAccess("shared-member"),
+    })
+    const tim = { transport: "unix", username: "tim" } as const
+
+    const missingDomain = await requestJson(handler, `${sharedPath}/${primary.hostname}`, tim, "DELETE", {
+      expectedRevision: revision,
+    })
+    const missingProject = await requestJson(handler, "/api/v1/users/shared/projects/missing/pages-domains", tim)
+    expect(missingDomain.response.status).toBe(404)
+    expect(missingProject.response.status).toBe(404)
+  })
+
+  test("adoption queues only existing desired domains and reports an unavailable DNS queue", async () => {
+    const repository = repositoryCreate()
+    sharedProjectAdd(repository, [primary])
+    const adopted: string[] = []
+    const handler = projectRegistryApiHandlerCreate({
+      repository,
+      caddyApplication: caddyApplicationCreate(),
+      socketAccessResolve: memberAccess("shared-member"),
+      projectPagesDomainAdopt: (project, hostname) => {
+        adopted.push(`${project.owner}/${project.name}:${hostname}`)
+        return createResult(undefined)
+      },
+    })
+    const tim = { transport: "unix", username: "tim" } as const
+
+    const queued = await requestJson(handler, `${sharedPath}/${primary.hostname}/adopt`, tim, "POST")
+    expect(queued.response.status).toBe(200)
+    expect(queued.body).toMatchObject({ success: true, data: { queued: true, domain: primary } })
+    expect(adopted).toEqual(["shared/freewebkatalog:freewebkatalog.contentoren.de"])
+
+    const unknown = await requestJson(handler, `${sharedPath}/${wwwRedirect.hostname}/adopt`, tim, "POST")
+    expect(unknown.response.status).toBe(404)
+    expect(adopted).toHaveLength(1)
+
+    const disabled = projectRegistryApiHandlerCreate({
+      repository,
+      caddyApplication: caddyApplicationCreate(),
+      socketAccessResolve: memberAccess("shared-member"),
+      projectPagesDomainAdopt: () => createResultError("fakeAdopt", "queue stopped"),
+    })
+    const refused = await requestJson(disabled, `${sharedPath}/${primary.hostname}/adopt`, tim, "POST")
+    expect(refused.response.status).toBe(409)
+    expect(refused.body).toMatchObject({ error: { code: "projects.disabled" } })
+  })
+
+  test("only advertises the supported methods", async () => {
+    const repository = repositoryCreate()
+    sharedProjectAdd(repository)
+    const handler = projectRegistryApiHandlerCreate({
+      repository,
+      caddyApplication: caddyApplicationCreate(),
+      socketAccessResolve: memberAccess("shared-member"),
+    })
+    const tim = { transport: "unix", username: "tim" } as const
+
+    expect((await requestJson(handler, sharedPath, tim, "DELETE")).response.headers.get("allow")).toBe("GET, POST")
+    expect((await requestJson(handler, `${sharedPath}/${primary.hostname}`, tim)).response.headers.get("allow")).toBe(
+      "DELETE",
+    )
+    expect(
+      (await requestJson(handler, `${sharedPath}/${primary.hostname}/adopt`, tim)).response.headers.get("allow"),
+    ).toBe("POST")
+  })
+})
+
 describe("managed service routes", () => {
   const status = {
     owner: "leo",

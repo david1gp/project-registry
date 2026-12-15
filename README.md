@@ -173,6 +173,30 @@ project owner and derives filesystem roots from its canonical static services; t
 Use `--json` for the structured per-root results. API errors (including projects without static services and individual
 ACL failures) are returned with their actionable message and optional hint.
 
+## Managed Cloudflare Pages domains
+
+A project can own explicit Cloudflare Pages custom-domain DNS records (`CNAME <hostname>` → `<pages-project>.pages.dev`, proxied).
+The desired list is stored with the project; the daemon reconciles it and deletes only records it manages.
+
+```bash
+project-registry project pages-domain list <name> [--owner shared]
+project-registry project pages-domain add <name> <hostname> --pages-project <project> [--purpose primary|www-redirect] [--owner shared]
+project-registry project pages-domain remove <name> <hostname> [--owner shared]
+project-registry project pages-domain adopt <name> <hostname> [--owner shared]
+```
+
+API (authenticated like project edits, `expectedRevision` required for mutations):
+
+- `GET /api/v1/users/<owner>/projects/<name>/pages-domains` → `{ revision, pagesDomains }`
+- `POST …/pages-domains` with `{ expectedRevision, hostname, pagesProject, purpose }`; an identical re-add is unchanged
+- `DELETE …/pages-domains/<hostname>` with `{ expectedRevision }`
+- `POST …/pages-domains/<hostname>/adopt` queues adoption of an existing CNAME that already matches the target
+
+Callers may change Pages domains only where they may already edit the project (shared-owner rules included).
+A hostname served by any project's Caddy route or listed as another project's Pages domain is refused (409). The
+zone must be accessible to the owner's Cloudflare credential; a missing zone or a conflicting unmanaged record shows
+up in `project-registry status` (DNS errors) and is never overwritten. `adopt` only queues; check status for the outcome.
+
 ## Publishing documentation
 
 `docs <path>` always reads a local Markdown file (relative paths are resolved from the current directory) and publishes it to the authenticated owner's documentation space. It does not inspect the current directory's project registration or docs settings:
