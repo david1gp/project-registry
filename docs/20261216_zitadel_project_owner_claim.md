@@ -37,7 +37,7 @@
 
 1. **Claim credential:** contentoren-server script that ensures machine `project-registry-owner-claim` (ORG_OWNER contentoren) + PAT; wire PAT and caller mapping into the project-registry daemon env source in dev-servers. Status: done
 2. **project-registry claim operation:** CLI + socket API + checks + audit log + focused tests; deploy; verify with a throwaway project created by `project-creator-tim`'s token (then delete it). Status: done
-3. **project-creator integration:** call claim on 403, surface real error codes, focused tests, system-wide install. Status: open (needs 2)
+3. **project-creator integration:** call claim on 403, surface real error codes, focused tests, system-wide install. Status: done
 4. **freewebkatalog access:** Zitadel owner seeds, Assets login for freewebkatalog (`assets doctor` passes), Assets admin for all five, Forgejo write access, verify filesystem + registry. Status: done
 5. **moses / musa / mit identities:** ORG_OWNER in own orgs, create `project-creator-moses`, install credentials for mit, musa, moses on their accounts and verify. Status: done
 6. **End verification:** as tim, create the Assets login on a fresh throwaway project through `project-creator` (claim path), then clean up. Status: open (needs 3)
