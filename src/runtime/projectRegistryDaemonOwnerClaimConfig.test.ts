@@ -32,6 +32,15 @@ describe("owner claim daemon configuration", () => {
     })
   })
 
+  test("accepts a dedicated issuer without configuring the read-only identity client", () => {
+    const result = projectRegistryDaemonConfigFromEnv({
+      PROJECT_REGISTRY_REPOSITORY_PATH: "/tmp/repo",
+      PROJECT_REGISTRY_ZITADEL_OWNER_CLAIM_ISSUER: "https://identity.example",
+      ...claim,
+    })
+    expect(result).toMatchObject({ success: true, data: { ownerClaim: { issuer: "https://identity.example" } } })
+  })
+
   test("rejects incomplete or malformed claim settings", () => {
     for (const overrides of [
       { PROJECT_REGISTRY_ZITADEL_OWNER_CLAIM_TOKEN: undefined },
