@@ -89,6 +89,10 @@ export function projectRegistryDaemonConfigFromEnv(
       "ZITADEL_ORG_ID",
       "ZITADEL_PROJECT_ID",
       "ZITADEL_MANAGEMENT_TOKEN",
+      "PROJECT_REGISTRY_ZITADEL_OWNER_CLAIM_ISSUER",
+      "PROJECT_REGISTRY_ZITADEL_OWNER_CLAIM_TOKEN",
+      "PROJECT_REGISTRY_ZITADEL_OWNER_CLAIM_SUBJECTS",
+      "PROJECT_REGISTRY_ZITADEL_OWNER_CLAIM_MAX_AGE_MINUTES",
       "PROJECT_REGISTRY_PORT_FROM",
       "PROJECT_REGISTRY_PORT_TO",
       "PROJECT_REGISTRY_WEB_PORT",
@@ -243,6 +247,30 @@ export function projectRegistryDaemonConfigFromEnv(
       values.ZITADEL_MANAGEMENT_TOKEN,
     ]
     const zitadelConfigured = zitadelValues.some((value) => value !== undefined && value.trim() !== "")
+    const claimIssuer = values.PROJECT_REGISTRY_ZITADEL_OWNER_CLAIM_ISSUER?.trim() || zitadelIssuer
+    const claimToken = values.PROJECT_REGISTRY_ZITADEL_OWNER_CLAIM_TOKEN
+    const claimSubjectsValue = values.PROJECT_REGISTRY_ZITADEL_OWNER_CLAIM_SUBJECTS
+    const claimMaxAgeValue = values.PROJECT_REGISTRY_ZITADEL_OWNER_CLAIM_MAX_AGE_MINUTES
+    const claimConfigured = [values.PROJECT_REGISTRY_ZITADEL_OWNER_CLAIM_ISSUER, claimToken, claimSubjectsValue, claimMaxAgeValue].some((value) => value !== undefined)
+    const claimSubjects: Record<string, { orgId: string; subjectId: string }> = Object.create(null)
+    if (claimConfigured) {
+      if (!claimToken?.trim() || !claimSubjectsValue?.trim() || !claimIssuer) {
+        return createResultError(op, "owner claim requires ZITADEL_ISSUER, token and subjects")
+      }
+      for (const entry of claimSubjectsValue.split(",")) {
+        const match = /^\s*([^=\s]+)\s*=\s*([^:\s]+)\s*:\s*([^:\s]+)\s*$/.exec(entry)
+        if (!match || Object.hasOwn(claimSubjects, match[1]!)) {
+          return createResultError(
+            op,
+            "PROJECT_REGISTRY_ZITADEL_OWNER_CLAIM_SUBJECTS contains an invalid or duplicate mapping",
+          )
+        }
+        claimSubjects[match[1]!] = { orgId: match[2]!, subjectId: match[3]! }
+      }
+      if (claimMaxAgeValue !== undefined && claimMaxAgeValue.trim() === "") {
+        return createResultError(op, "PROJECT_REGISTRY_ZITADEL_OWNER_CLAIM_MAX_AGE_MINUTES must be a positive integer")
+      }
+    }
 
     const numericValues = [
       portFrom,
@@ -419,6 +447,16 @@ export function projectRegistryDaemonConfigFromEnv(
       httpsListener: values.PROJECT_REGISTRY_HTTPS_LISTENER,
       caddyInstances,
       oidc: oidcR.data.oidc,
+      ...(claimConfigured
+        ? {
+            ownerClaim: {
+              issuer: claimIssuer,
+              token: claimToken,
+              subjects: claimSubjects,
+              maxAgeMinutes: environmentInteger(values, "PROJECT_REGISTRY_ZITADEL_OWNER_CLAIM_MAX_AGE_MINUTES") ?? 30,
+            },
+          }
+        : {}),
       ...(zitadelConfigured
         ? {
             zitadel: {

@@ -36,6 +36,12 @@ export type ProjectRegistryDaemonConfig = {
   httpsListener: string
   caddyInstances?: CaddyInstanceConfig
   oidc: CaddyConfigOptions["oidc"]
+  ownerClaim?: {
+    issuer: string
+    token: string
+    subjects: Record<string, { orgId: string; subjectId: string }>
+    maxAgeMinutes: number
+  }
   zitadel?: {
     issuer: string
     orgId: string

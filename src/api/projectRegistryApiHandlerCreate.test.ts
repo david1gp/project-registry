@@ -4041,6 +4041,19 @@ describe("project service delete API", () => {
   })
 })
 
+describe("Zitadel project owner claim API", () => {
+  test("rejects web actors and fails closed when the socket operation is disabled", async () => {
+    const handler = projectRegistryApiHandlerCreate({ repository: repositoryCreate(), caddyApplication: caddyApplicationCreate() })
+    const path = "/api/v1/zitadel/projects/123/owner-claim"
+    const web = await requestJson(handler, path, { transport: "http", access: socketAccessCreate("tim", "own", {}) }, "POST")
+    expect(web.response.status).toBe(403)
+    const socket = await requestJson(handler, path, { transport: "unix", username: "tim" }, "POST")
+    expect(socket.response.status).toBe(503)
+    const wrongMethod = await requestJson(handler, path, { transport: "unix", username: "tim" })
+    expect(wrongMethod.response.status).toBe(405)
+  })
+})
+
 describe("project Pages domain API", () => {
   const sharedPath = "/api/v1/users/shared/projects/freewebkatalog/pages-domains"
   const primary = {

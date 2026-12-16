@@ -145,6 +145,16 @@ export function projectRegistryDaemonConfigValidate(input: unknown): Result<Proj
           ? undefined
           : { ...parsed.output.oidc, scope: parsed.output.oidc.scope?.slice() },
       zitadel: parsed.output.zitadel === undefined ? undefined : { ...parsed.output.zitadel },
+      ...(parsed.output.ownerClaim === undefined
+        ? {}
+        : {
+            ownerClaim: {
+              ...parsed.output.ownerClaim,
+              subjects: Object.fromEntries(
+                Object.entries(parsed.output.ownerClaim.subjects).map(([user, subject]) => [user, { ...subject }]),
+              ),
+            },
+          }),
       session: { ...parsed.output.session },
       portRange: { ...parsed.output.portRange },
       dev: { ...parsed.output.dev },

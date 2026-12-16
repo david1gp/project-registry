@@ -53,6 +53,7 @@ export type ProjectRegistryCliInvocation = {
     | { kind: "project-delete"; name: string; owner?: string }
     | { kind: "project-service-delete"; name: string; service: string; owner?: string }
     | { kind: "project-fix-acl"; name: string }
+    | { kind: "zitadel-project-owner-claim"; projectId: string }
     | { kind: "project-pages-domain-list"; name: string; owner?: string }
     | ({ kind: "project-pages-domain-add"; name: string; owner?: string } & ProjectPagesDomain)
     | { kind: "project-pages-domain-remove"; name: string; hostname: string; owner?: string }

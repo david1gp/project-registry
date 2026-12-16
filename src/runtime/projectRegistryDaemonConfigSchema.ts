@@ -137,6 +137,19 @@ const zitadelSchema = a.strictObject({
   serviceToken: serviceTokenSchema,
 })
 
+const ownerClaimSchema = a.strictObject({
+  issuer: identityIssuerSchema,
+  token: serviceTokenSchema,
+  subjects: a.pipe(
+    a.record(
+      usernameSchema,
+      a.strictObject({ orgId: boundedIdentityValueSchema, subjectId: boundedIdentityValueSchema }),
+    ),
+    a.check((value) => Object.keys(value).length > 0, "owner claim subjects must not be empty"),
+  ),
+  maxAgeMinutes: a.pipe(a.number(), a.safeInteger(), a.minValue(1)),
+})
+
 const sessionSchema = a.strictObject({
   maxAgeSeconds: a.optional(sessionMaxAgeSchema),
   maxEntries: a.optional(sessionMaxEntriesSchema),
@@ -369,6 +382,7 @@ export const projectRegistryDaemonConfigSchema = a.strictObject({
   caddyInstances: a.optional(caddyInstanceConfigSchema),
   oidc: a.optional(caddyConfigOptionsSchema.entries.oidc),
   zitadel: a.optional(zitadelSchema),
+  ownerClaim: a.optional(ownerClaimSchema),
   session: a.optional(sessionSchema, {}),
   portRange: a.optional(portRangeSchema, { from: 3000, to: 3999 }),
   gitPush: a.optional(a.boolean(), false),

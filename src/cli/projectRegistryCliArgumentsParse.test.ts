@@ -686,6 +686,14 @@ describe("projectRegistryCliArgumentsParse", () => {
     expect(projectRegistryCliHelp).toContain("project delete <name> [--service <id>]")
   })
 
+  test("parses a project-owner claim and rejects invalid identifiers and options", () => {
+    const parsed = projectRegistryCliArgumentsParse(["zitadel", "project-owner", "claim", "123"])
+    expect(parsed.success && parsed.data.command).toEqual({ kind: "zitadel-project-owner-claim", projectId: "123" })
+    for (const args of [["claim"], ["claim", "not-a-project"], ["claim", "123", "extra"], ["claim", "123", "--owner", "other"]]) {
+      expect(projectRegistryCliArgumentsParse(["zitadel", "project-owner", ...args]).success).toBe(false)
+    }
+  })
+
   test("parses managed Pages domain commands with defaults and an explicit owner", () => {
     const parse = (...args: string[]) => {
       const parsed = projectRegistryCliArgumentsParse(["project", "pages-domain", ...args])

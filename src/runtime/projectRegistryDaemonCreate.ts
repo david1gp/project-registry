@@ -1519,6 +1519,7 @@ export function projectRegistryDaemonCreate(options: ProjectRegistryDaemonOption
     requestHandlerOption ??
     projectRegistryApiHandlerCreate({
       repository: guardedRepository,
+      projectOwnerClaimConfig: config.ownerClaim,
       caddyApplication,
       ...(accessLogSourceR?.success === true ? { projectAccessLogSource: accessLogSourceR.data } : {}),
       docsPublicationStore: projectDocsPublicationStoreCreate(config.docsPublicationDirectory),

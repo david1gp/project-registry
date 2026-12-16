@@ -7,6 +7,7 @@ import {
   type Result,
   type ResultErr,
 } from "#result"
+import { projectOwnerClaim } from "../zitadel/projectOwnerClaim.js"
 import type { Actor } from "../access/Actor.js"
 import type { ProjectAccess } from "../access/ProjectAccess.js"
 import type { ProjectAccessLogSource } from "../access-log/ProjectAccessLogSource.js"
@@ -73,6 +74,7 @@ import type { ProjectRegistryDaemonPrivateTlsStatus } from "../runtime/projectRe
 
 type ApiHandlerOptions = {
   repository: ProjectRepository
+  projectOwnerClaimConfig?: Parameters<typeof projectOwnerClaim>[0]["config"]
   caddyApplication: Pick<CaddyApplication, "projectChange" | "regenerate" | "status">
   configOptions?: CaddyConfigOptions
   portRange?: ProjectPortRange
@@ -115,6 +117,7 @@ type ApiHandlerOptions = {
 }
 
 type ApiRoute =
+  | { kind: "zitadel-owner-claim"; legacy: false; projectId: string }
   | { kind: "projects"; legacy: boolean; owner?: string }
   | { kind: "project-move"; legacy: false; owner: string; name: string }
   | { kind: "organization"; legacy: false; owner: string }
@@ -179,6 +182,13 @@ const apiFailureStatus: Record<string, number> = {
   "documentation.invalid-options": 400,
   "documentation.invalid-path": 400,
   "documentation.url-generation-failed": 500,
+  "owner-claim.actor-unmapped": 403,
+  "owner-claim.disabled": 503,
+  "owner-claim.owner-exists": 409,
+  "owner-claim.project-not-found": 404,
+  "owner-claim.project-too-old": 403,
+  "owner-claim.upstream": 503,
+  "owner-claim.wrong-organization": 403,
   "platform.internal": 500,
   "projects.acl-repair-failed": 500,
   "projects.conflict": 409,
@@ -257,6 +267,8 @@ function segmentDecode(value: string, pattern: RegExp): string | undefined {
 }
 
 function routeParse(path: string, method: string): ApiRoute | undefined {
+  const ownerClaim = path.match(/^\/api\/v1\/zitadel\/projects\/([0-9]+)\/owner-claim$/)
+  if (ownerClaim !== null) return { kind: "zitadel-owner-claim", legacy: false, projectId: ownerClaim[1]! }
   if (path === "/projects") return { kind: "projects", legacy: true }
   if (path === "/api/v1/projects") return { kind: "projects", legacy: false }
   if (path === "/config") return { kind: "config", legacy: true }
@@ -484,6 +496,7 @@ async function socketAccessBind(
 
 function routeRequiresProjectAccess(route: ApiRoute): boolean {
   return (
+    route.kind === "zitadel-owner-claim" ||
     route.kind === "projects" ||
     route.kind === "organization" ||
     route.kind === "project-move" ||
@@ -612,6 +625,7 @@ function accessLogErrorResponse(result: ResultFailure): Response {
 }
 
 function routeMethods(route: ApiRoute): readonly string[] {
+  if (route.kind === "zitadel-owner-claim") return ["POST"]
   if (route.kind === "project-service") return ["DELETE"]
   if (route.kind === "project-pages-domains") return ["GET", "POST"]
   if (route.kind === "project-pages-domain") return ["DELETE"]
@@ -1177,6 +1191,21 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
       portRange: options.portRange,
       defaultUserDomains: options.defaultUserDomains,
       privateDnsGrandfatheredHostnames: options.privateDnsGrandfatheredHostnames,
+    }
+
+    if (route.kind === "zitadel-owner-claim") {
+      if (context.transport !== "unix") {
+        console.info(JSON.stringify({ event: "zitadel.project-owner.claim", actor: null, projectId: route.projectId, subjectId: null, outcome: "web-forbidden" }))
+        return errorResponse({ code: "projects.forbidden", message: "This operation is available only through the Unix socket.", op: "projectOwnerClaim", status: 403 }, false)
+      }
+      const actorR = await resolvedAccess.actorResolve()
+      if (!actorR.success) {
+        console.info(JSON.stringify({ event: "zitadel.project-owner.claim", actor: null, projectId: route.projectId, subjectId: null, outcome: "actor-unresolved" }))
+        return resultErrorResponse(actorR, false, "projects")
+      }
+      const claimR = await projectOwnerClaim({ actor: actorR.data, projectId: route.projectId, config: options.projectOwnerClaimConfig })
+      if (!claimR.success) return resultErrorResponse(claimR, false, "projects")
+      return successResponse(claimR.data)
     }
 
     if (route.kind === "project-move") {

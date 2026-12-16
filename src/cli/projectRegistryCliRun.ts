@@ -349,6 +349,9 @@ async function commandRequest(
   ) {
     return jsonProjectReadRequest(command, socketPath, environment, requestFetch)
   }
+  if (command.kind === "zitadel-project-owner-claim") {
+    return projectRegistryCliRequest(socketPath, `/api/v1/zitadel/projects/${encodeURIComponent(command.projectId)}/owner-claim`, { method: "POST" }, requestFetch)
+  }
   if (command.kind === "project-move") {
     const path = `/api/v1/users/${encodeURIComponent(command.owner)}/projects/${encodeURIComponent(command.name)}`
     const currentR = await projectRegistryCliRequest(socketPath, path, {}, requestFetch)

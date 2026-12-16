@@ -8,6 +8,7 @@ Commands:
   project delete <name> [--service <id>] [--owner <owner>]
   project move <name> --owner <from> --to-owner <to> [--source-path-rewrite <fromPrefix>=<toPrefix>]
   project fix-acl <name>
+  zitadel project-owner claim <zitadelProjectId>
   project pages-domain list <name> [--owner <owner>]
   project pages-domain add <name> <hostname> --pages-project <project> [--purpose primary|www-redirect] [--owner <owner>]
   project pages-domain remove <name> <hostname> [--owner <owner>]

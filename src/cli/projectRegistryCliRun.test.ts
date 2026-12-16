@@ -2668,6 +2668,20 @@ describe("projectRegistryCliRun", () => {
     expect(deleteStdout.join("")).toBe(`deleted david/site\n${dnsNote}`)
   })
 
+  test("posts owner claims without resolving a registry project owner", async () => {
+    const requests: { path: string; method: string }[] = []
+    const exit = await projectRegistryCliRun(["zitadel", "project-owner", "claim", "123", "--json", "--socket", "/tmp/test.sock"], {
+      environment: {},
+      requestFetch: async (input, init) => {
+        requests.push({ path: new URL(String(input)).pathname, method: init?.method ?? "GET" })
+        return Response.json({ success: true, data: { projectId: "123", subjectId: "456", outcome: "granted" } })
+      },
+      stdout: () => {},
+    })
+    expect(exit).toBe(0)
+    expect(requests).toEqual([{ path: "/api/v1/zitadel/projects/123/owner-claim", method: "POST" }])
+  })
+
   test("manages Pages domains through the owner-scoped API with the current revision", async () => {
     const requests: Array<{ path: string; method: string; body?: unknown }> = []
     const stdout: string[] = []
