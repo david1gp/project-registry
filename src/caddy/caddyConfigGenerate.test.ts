@@ -40,6 +40,14 @@ const dotfileDenial = {
   handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
 }
 
+const staticRevalidateHandler = {
+  handler: "headers",
+  response: {
+    require: { headers: { "Cache-Control": null } },
+    set: { "Cache-Control": ["no-cache"] },
+  },
+}
+
 const assetsCacheRequire = {
   status_code: [2],
   headers: { "Cache-Control": null, "Content-Type": assetsCacheContentTypes },
@@ -112,6 +120,7 @@ describe("caddyConfigGenerate", () => {
         prefer: ["zstd", "gzip"],
         minimum_length: 512,
       },
+      staticRevalidateHandler,
       { handler: "vars", root: "/srv/assets" },
       { handler: "file_server" },
     ])
@@ -470,6 +479,7 @@ describe("caddyConfigGenerate", () => {
         prefer: ["zstd", "gzip"],
         minimum_length: 512,
       },
+      staticRevalidateHandler,
       { handler: "vars", root: "/home/leo/projects/demos" },
       { handler: "file_server" },
     ])
@@ -573,7 +583,7 @@ describe("caddyConfigGenerate", () => {
       if (!result.success) continue
 
       const terminal = innerRoutesOf(routesOf(result.data)[0]!).at(-1)!.handle as Array<Record<string, unknown>>
-      expect(terminal[2]!.browse).toEqual(browse)
+      expect(terminal[3]!.browse).toEqual(browse)
     }
   })
 
@@ -599,6 +609,7 @@ describe("caddyConfigGenerate", () => {
         prefer: ["zstd", "gzip"],
         minimum_length: 512,
       },
+      staticRevalidateHandler,
       { handler: "vars", root: "/home/leo/projects/demos" },
       { handler: "file_server" },
     ])
@@ -710,7 +721,7 @@ describe("caddyConfigGenerate", () => {
     const defaultTerminal = innerRoutesOf(routesOf(defaultResult.data)[0]!).at(-1)!.handle as Array<
       Record<string, unknown>
     >
-    expect(defaultTerminal[2]!.browse).toEqual({})
+    expect(defaultTerminal[3]!.browse).toEqual({})
 
     const customResult = caddyConfigGenerate([caddyConfigGenerateFixtures.staticFeatures])
     expect(customResult.success).toBe(true)
@@ -719,7 +730,7 @@ describe("caddyConfigGenerate", () => {
     const customTerminal = innerRoutesOf(routesOf(customResult.data)[0]!).at(-1)!.handle as Array<
       Record<string, unknown>
     >
-    expect(customTerminal[3]!.browse).toEqual({ template_file: "/home/leo/templates/browse.html" })
+    expect(customTerminal[4]!.browse).toEqual({ template_file: "/home/leo/templates/browse.html" })
   })
 
   test("denies dot-segments on every static route except /.well-known, before any file server", () => {
@@ -797,6 +808,7 @@ describe("caddyConfigGenerate", () => {
     ])
     expect((inner.at(-1)!.handle as Array<Record<string, unknown>>).map((handler) => handler.handler)).toEqual([
       "encode",
+      "headers",
       "vars",
       "rewrite",
       "file_server",
@@ -991,7 +1003,39 @@ describe("caddyConfigGenerate", () => {
       "vars",
       "file_server",
     ])
-    expect(JSON.stringify(inner.at(-1))).not.toContain("Cache-Control")
+    expect(JSON.stringify(inner.at(-1))).not.toContain("immutable")
+  })
+
+  test("static general route revalidates with no-cache only when Cache-Control is absent", () => {
+    for (const project of [caddyConfigGenerateFixtures.staticFeatures]) {
+      const result = caddyConfigGenerate([project])
+      expect(result.success).toBe(true)
+      if (!result.success) return
+
+      const inner = innerRoutesOf(routesOf(result.data)[0]!)
+      const general = inner.at(-1)!
+      const handlers = general.handle as Array<Record<string, unknown>>
+      expect(handlers.map((handler) => handler.handler)).toEqual([
+        "encode",
+        "headers",
+        "vars",
+        "rewrite",
+        "file_server",
+      ])
+      expect(handlers[1]).toEqual(staticRevalidateHandler)
+      expect(JSON.stringify(general.match)).toContain("try_files")
+      // No status/content-type filter: HTML, SPA fallback and data files all revalidate.
+      expect(JSON.stringify(handlers[1])).not.toContain("status_code")
+      // The immutable asset route is untouched.
+      expect(JSON.stringify(inner.at(-2))).not.toContain("no-cache")
+    }
+  })
+
+  test("proxy routes never get the static no-cache header", () => {
+    const result = caddyConfigGenerate([caddyConfigGenerateFixtures.proxy])
+    expect(result.success).toBe(true)
+    if (!result.success) return
+    expect(JSON.stringify(result.data)).not.toContain("no-cache")
   })
 
   test("missing /assets/* can neither match the immutable header nor the SPA fallback", () => {

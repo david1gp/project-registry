@@ -6,6 +6,7 @@ Every web project gets the same transport defaults from Caddy, so apps stop re-i
 
 - **Compression** (zstd, br, gzip) done by Caddy for all responses. Caddy's `encode` skips responses that already carry `Content-Encoding`, so app-compressed responses are untouched (verify in Caddy source before relying on it).
 - **`/assets/*`** (Vite content-hashed output) → `Cache-Control: public, max-age=31536000, immutable`, set **only if the upstream did not set Cache-Control** (Caddyfile `header ?Cache-Control ...`; JSON: headers handler with `response.require` / deferred set-if-absent).
+- **Static projects, everything else** (`/`, SPA fallback, unhashed data files; `kind: static` general route only) → `Cache-Control: no-cache`, set only if absent (`response.require` `Cache-Control: null`). Without it browsers apply heuristic freshness and can serve a stale `index.html` referencing deleted hashed chunks. file_server ETag makes revalidation a 304. Proxy and redirect projects are untouched.
 - **HTML and everything else**: left to each app (multisub no-store admin, SEO pages revalidate, etc.).
 
 ## Decisions (user-confirmed)

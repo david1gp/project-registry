@@ -16,6 +16,14 @@ const oidcHandler = {
   ],
 }
 
+const staticRevalidateHandler = {
+  handler: "headers",
+  response: {
+    require: { headers: { "Cache-Control": null } },
+    set: { "Cache-Control": ["no-cache"] },
+  },
+}
+
 const encodeHandler = {
   handler: "encode",
   encodings: { zstd: {}, gzip: {} },
@@ -135,6 +143,7 @@ const internalStaticRoute = {
         {
           handle: [
             encodeHandler,
+            staticRevalidateHandler,
             { handler: "vars", root: "/home/leo/projects/demos" },
             { handler: "file_server", browse: {} },
           ],
@@ -211,6 +220,7 @@ const pathStaticRoute = {
                   handle: [
                     oidcHandler,
                     encodeHandler,
+                    staticRevalidateHandler,
                     { handler: "vars", root: "/home/leo/projects/demos" },
                     { handler: "file_server", browse: {} },
                   ],
@@ -231,6 +241,7 @@ const pathStaticRoute = {
         {
           handle: [
             encodeHandler,
+            staticRevalidateHandler,
             { handler: "vars", root: "/home/leo/projects/demos" },
             { handler: "file_server", browse: {} },
           ],

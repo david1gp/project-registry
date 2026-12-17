@@ -269,6 +269,23 @@ function webAssetsCacheHandler(): Record<string, unknown> {
   }
 }
 
+// General static route (HTML, SPA fallback, unhashed data files): always
+// revalidate. Without Cache-Control browsers apply heuristic freshness (10% of
+// the age since Last-Modified) and can keep a stale index.html that points at
+// deleted hashed chunks. file_server sends ETag/Last-Modified, so revalidation
+// is a cheap 304. Set only when absent, like the /assets/* handler above.
+const webStaticCacheControl = "no-cache"
+
+function webStaticRevalidateHandler(): Record<string, unknown> {
+  return {
+    handler: "headers",
+    response: {
+      require: { headers: { "Cache-Control": null } },
+      set: { "Cache-Control": [webStaticCacheControl] },
+    },
+  }
+}
+
 function proxyRouteHandles(caddy: ProjectCaddy): Record<string, unknown>[] {
   return [webEncodeHandler(), proxyHandler(caddy)]
 }
@@ -307,7 +324,7 @@ function staticSpaFileMatcher(caddy: ProjectCaddy): Record<string, unknown> {
 }
 
 function staticRoute(caddy: ProjectCaddy): Record<string, unknown> {
-  const handles = [webEncodeHandler(), ...staticHandles(caddy)]
+  const handles = [webEncodeHandler(), webStaticRevalidateHandler(), ...staticHandles(caddy)]
   if (caddy.spa === true) {
     return {
       match: [staticSpaFileMatcher(caddy)],
