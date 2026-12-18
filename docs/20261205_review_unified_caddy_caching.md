@@ -18,10 +18,10 @@
 
 `/projects/coding-configurator/src/server/serverStaticResponse.ts:52–61` returns the origin strong tag on both 200 and 304. With edge encoding in `/adaptive/project-registry/src/caddy/caddyConfigGenerate.ts:211–218`, Caddy appends `-gzip` to the encoded 200 and strips it from the incoming conditional, but the upstream's unsuffixed tag reaches the client on 304. Live, with the same `Accept-Encoding: br, gzip` on both requests:
 
-| URL on `coding-configurator.wonder1.de` | 200 ETag sent back as `If-None-Match` | 304 ETag |
-| --- | --- | --- |
-| `/` | `"m3-mxap1tny-gzip"` | `"m3-mxap1tny"` |
-| `/assets/index-yEnhLct2.js` | `"6h4a-mxap1tnq-gzip"` | `"6h4a-mxap1tnq"` |
+| URL on `coding-configurator.wonder1.de` | 200 ETag sent back as `If-None-Match` | 304 ETag          |
+| --------------------------------------- | ------------------------------------- | ----------------- |
+| `/`                                     | `"m3-mxap1tny-gzip"`                  | `"m3-mxap1tny"`   |
+| `/assets/index-yEnhLct2.js`             | `"6h4a-mxap1tnq-gzip"`                | `"6h4a-mxap1tnq"` |
 
 The conditional gets 304, but a cache following RFC 9111 §4.3.4 cannot use a nonmatching strong validator to update its stored compressed response. Browser-specific impact was not measured. The weak API validator already used in `/projects/coding-configurator/src/api/apiEtagRespond.ts:25–40` is separate and unaffected by this mismatch.
 
@@ -31,13 +31,13 @@ The conditional gets 304, but a cache following RFC 9111 §4.3.4 cannot use a no
 
 `curl --compressed -H 'Accept-Encoding: br, gzip'` GET and corresponding HEAD. All ten URLs returned 200 with exactly one encoding and `Vary: Accept-Encoding`. Here `immutable` abbreviates `public, max-age=<seconds>, immutable`. No root response was made fresh-cacheable. A missing `.js` on each of these five hosts also returned 404 with `no-store`; the first finding affects a separate static SPA managed by the same generator.
 
-| Host | `/` encoding / Cache-Control | Sample JS path | JS encoding / Cache-Control |
-| --- | --- | --- | --- |
-| `multisub.wonder1.de` | gzip / no-store | `/assets/index-B9s8MH3P.js` | br / immutable 31556952 |
-| `coding-configurator.wonder1.de` | gzip / no-cache | `/assets/index-yEnhLct2.js` | gzip / immutable 31536000 |
-| `semesterkur.wonder1.de` | br / public, max-age=0, must-revalidate | `/assets/index-Cb8nynsF.js` | br / immutable 31556952 |
-| `eventoren.wonder1.de` | br / no-store | `/assets/routes-D_hlL4Wv.js` | br / immutable 31556952 |
-| `multisub.contentoren.de` | gzip / no-store | `/assets/index-BVt7ycE_.js` | br / immutable 31556952 |
+| Host                             | `/` encoding / Cache-Control            | Sample JS path               | JS encoding / Cache-Control |
+| -------------------------------- | --------------------------------------- | ---------------------------- | --------------------------- |
+| `multisub.wonder1.de`            | gzip / no-store                         | `/assets/index-B9s8MH3P.js`  | br / immutable 31556952     |
+| `coding-configurator.wonder1.de` | gzip / no-cache                         | `/assets/index-yEnhLct2.js`  | gzip / immutable 31536000   |
+| `semesterkur.wonder1.de`         | br / public, max-age=0, must-revalidate | `/assets/index-Cb8nynsF.js`  | br / immutable 31556952     |
+| `eventoren.wonder1.de`           | br / no-store                           | `/assets/routes-D_hlL4Wv.js` | br / immutable 31556952     |
+| `multisub.contentoren.de`        | gzip / no-store                         | `/assets/index-BVt7ycE_.js`  | br / immutable 31556952     |
 
 The known 20-byte HEAD length on some Caddy-encoded responses and the absence of a Brotli encoder in Caddy were not flagged. Production multisub uses a different asset hash than preview, and this live check does not establish that production runs app commit `d87163a4`.
 

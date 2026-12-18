@@ -324,13 +324,13 @@ Cloudflare record, no host matcher in the public Caddy, and no registry row that
 
 Every Cloudflare record of the zone is classified, first match wins:
 
-| Classification     | Rule                                                                                              |
-|--------------------|---------------------------------------------------------------------------------------------------|
-| `report-only`      | hostname in `PROJECT_REGISTRY_ZONE_GUARD_REPORT_ONLY_HOSTS`; reported, never deleted               |
+| Classification     | Rule                                                                                                                                                                 |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `report-only`      | hostname in `PROJECT_REGISTRY_ZONE_GUARD_REPORT_ONLY_HOSTS`; reported, never deleted                                                                                 |
 | `allowed`          | hostname in `PROJECT_REGISTRY_ZONE_GUARD_ALLOWED_HOSTS`; CNAME to `*.r2.dev` (R2 custom domain); TXT/MX/CAA/NS/SRV on the apex; TXT on a `_`-label (ACME/DMARC/DKIM) |
-| `violation`        | other non-address records; Cloudflare tunnel CNAMEs; proxied records; a private row's record pointing to a public IP |
-| `registry-private` | registry-tracked, unproxied A/AAAA of a private row pointing to a non-public (tailnet/RFC 1918) address |
-| `violation`        | everything else (untracked A/AAAA/CNAME, records for public rows)                                 |
+| `violation`        | other non-address records; Cloudflare tunnel CNAMEs; proxied records; a private row's record pointing to a public IP                                                 |
+| `registry-private` | registry-tracked, unproxied A/AAAA of a private row pointing to a non-public (tailnet/RFC 1918) address                                                              |
+| `violation`        | everything else (untracked A/AAAA/CNAME, records for public rows)                                                                                                    |
 
 In addition, each enabled public (or unset) registry route serving a zone host and each zone host matcher in the live
 public Caddy config (`caddyInstances.public.adminUrl`, else `PROJECT_REGISTRY_CADDY_ADMIN_URL`) is a `violation`.

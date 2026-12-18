@@ -353,7 +353,7 @@ testing.
 The established `/home/caddy/.local/share/caddy` tree is authoritative. Preparation
 does not copy certificate data from a legacy Caddy data directory or modify the live Caddy data tree,
 `caddy.json`, or the authoritative Caddy unit. On `--apply`, it captures and validates the
- baseline, migrates and generates the candidate, then completes semantic parity,
+baseline, migrates and generates the candidate, then completes semantic parity,
 the dependency preflight (with existing missing filesystem paths and stopped development backends
 warned), and stdin-only Caddy validation before creating the backup or any install/stage
 files. A passing run creates a new backup under the requested backup root as
@@ -394,8 +394,8 @@ filesystem paths and stopped backends), and candidate validation before it
 backs up the existing Caddy data, live JSON, and live unit under a new
 timestamped/non-colliding directory. It does not copy or normalize TLS data.
 It runs task 1, task 3, task 4, and the task-6 dependency preflight first. After they pass, it stages the
-  OIDC-capable Caddy binary, candidate config, unchanged candidate unit, task-5 daemon artifacts/unit, and the existing
-  OIDC env. A migration marker makes repeat apply
+OIDC-capable Caddy binary, candidate config, unchanged candidate unit, task-5 daemon artifacts/unit, and the existing
+OIDC env. A migration marker makes repeat apply
 runs skip task 1 while each run retains another backup and stages only the
 separate candidate paths.
 
@@ -556,7 +556,7 @@ target_sha256=<64 lowercase hexadecimal characters>
 Generate the deployment ID as 16 random bytes rendered by
 `od -An -N16 -tx1 /dev/urandom | tr -d ' \n'`. The digest is the SHA-256 of
 the NUL-separated values, in this exact order: normalized `--api-url` (one
-trailing slash removed), normalized `--caddy-url`, the two header *file paths*,
+trailing slash removed), normalized `--caddy-url`, the two header _file paths_,
 the two socket paths, CLI path, log-root path, attestation path, deployment ID,
 the two owners, the two projects, the two hosts, request path, rotation count,
 and TLS mode (`0`, or `1` when `--insecure` is supplied). The deployment must

@@ -166,11 +166,20 @@ describe("project-registryd production staging", () => {
       await mkdir(tools, { recursive: true })
       await mkdir(source, { recursive: true })
       await Bun.write(join(source, "package.json"), "{}\n")
-      await Bun.write(oidc, "PROJECT_REGISTRY_OIDC_CLIENT_ID=id\nPROJECT_REGISTRY_OIDC_CLIENT_SECRET=secret\nPROJECT_REGISTRY_OIDC_COOKIE_SECRET=cookie\n")
-      await Bun.write(bun, "#!/bin/sh\nset -eu\nif [ \"$1\" = \"--version\" ]; then exit 0; fi\nmkdir -p dist node_modules\nprintf daemon > dist/daemon.js\nprintf '{}' > node_modules/package.json\n")
+      await Bun.write(
+        oidc,
+        "PROJECT_REGISTRY_OIDC_CLIENT_ID=id\nPROJECT_REGISTRY_OIDC_CLIENT_SECRET=secret\nPROJECT_REGISTRY_OIDC_COOKIE_SECRET=cookie\n",
+      )
+      await Bun.write(
+        bun,
+        '#!/bin/sh\nset -eu\nif [ "$1" = "--version" ]; then exit 0; fi\nmkdir -p dist node_modules\nprintf daemon > dist/daemon.js\nprintf \'{}\' > node_modules/package.json\n',
+      )
       await chmod(bun, 0o755)
       await Bun.write(cloudflare, "CLOUDFLARE_API_TOKEN=fixture-token\n")
-      await Bun.write(join(tools, "id"), '#!/bin/sh\nif [ "$1" = "-u" ]; then printf \'0\\n\'; else exec /usr/bin/id "$@"; fi\n')
+      await Bun.write(
+        join(tools, "id"),
+        '#!/bin/sh\nif [ "$1" = "-u" ]; then printf \'0\\n\'; else exec /usr/bin/id "$@"; fi\n',
+      )
       await Bun.write(join(tools, "chown"), "#!/bin/sh\nexit 0\n")
       await Bun.write(
         join(tools, "install"),
@@ -267,7 +276,9 @@ describe("project-registryd production staging", () => {
       'install -o caddy -g caddy -m 0755 "$BUN_BIN" "$PROJECT_REGISTRY_BUN_RUNTIME_PATH"',
     )
     expect(installerSource).not.toContain('chown caddy:caddy "$PROJECT_REGISTRY_BUN_RUNTIME_PATH"')
-    expect(installerSource).toContain("/home/david/leo_internal/dev-servers/wonder1-server/caddy/oidc/leonardomora.oidc.env")
+    expect(installerSource).toContain(
+      "/home/david/leo_internal/dev-servers/wonder1-server/caddy/oidc/leonardomora.oidc.env",
+    )
     expect(installerSource).toContain("-m 0640")
   })
 

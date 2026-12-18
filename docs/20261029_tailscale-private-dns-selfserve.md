@@ -17,11 +17,11 @@ Narrower access stays manual Tailscale-admin ACL work.
 
 - One writer per zone, no crossing, no admin override:
 
-  | Owner | Exclusive zone |
-  |---|---|
-  | `leo` | `wonder1.de` |
+  | Owner   | Exclusive zone      |
+  | ------- | ------------------- |
+  | `leo`   | `wonder1.de`        |
   | `david` | `david-siewert.com` |
-  | `musa` | `covux-design.de` |
+  | `musa`  | `covux-design.de`   |
 
 - `presentation-example-1.leonardomora.de` and `preview.rift-command.com`
   (both David-tagged strays) are deleted, not imported.

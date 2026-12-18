@@ -1,9 +1,11 @@
 # Automatic Cloudflare DNS
 
 ## Goal
+
 Automatically create or update Cloudflare DNS records from project lifecycle changes, using the daemon's resolved server IP, and remove only tracked records. Deploy and verify with disposable domains, then remove test resources.
 
 ## Decisions
+
 - Server-side integration covers API and CLI creation.
 - Enable by default, with `PROJECT_REGISTRY_CLOUDFLARE_DNS_ENABLED=false` as the explicit server-level disable switch, and support per-create `--no-dns`.
 - Resolve credentials by project owner from `/etc/project-registry/cloudflare/{owner}.env`, or from the directory configured by `PROJECT_REGISTRY_CLOUDFLARE_CREDENTIALS_DIR`; do not fall back to global token environment variables.
@@ -21,6 +23,7 @@ present. Missing credentials defer create, edit, reconciliation, and deletion wo
 their recorded owner and are not performed when ownership is ambiguous.
 
 ## Approach
+
 Implement a tested Cloudflare client, then integrate a daemon-owned background reconciler with creation requests and configuration. Bound network requests and cancel background work on shutdown. Preserve unrelated worktree changes. Deploy only committed intended changes.
 
 Managed record tracking is daemon-local and is stored atomically at

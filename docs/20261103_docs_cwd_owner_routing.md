@@ -35,6 +35,7 @@ Nothing existing may break: without the new config file / env key, behavior is b
 
 - Config path: `${XDG_CONFIG_HOME:-$HOME/.config}/project-registry/config.json`. Missing file → current behavior.
 - Format:
+
   ```json
   {
     "docs": {
