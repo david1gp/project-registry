@@ -57,7 +57,7 @@ const runner: UnitRenameRunner = {
   writeAtomic: atomic,
   remove: (path) => rm(path, { recursive: true, force: true }),
   copyStamp: async (from, to) => {
-    let source
+    let source: Awaited<ReturnType<typeof stat>>
     try {
       source = await stat(from)
     } catch (error) {
