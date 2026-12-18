@@ -1,8 +1,8 @@
 import { createResult, createResultErrorCode, type PromiseResult } from "#result"
 import type { Actor } from "../access/Actor.js"
 import type { ProjectRegistryDaemonConfig } from "../runtime/ProjectRegistryDaemonConfig.js"
-import type { ZitadelHttp } from "./ZitadelHttp.js"
 import { projectOwnerClaimDecision } from "./projectOwnerClaimDecision.js"
+import type { ZitadelHttp } from "./ZitadelHttp.js"
 import { zitadelHttpJsonFetch } from "./zitadelHttpJsonFetch.js"
 
 const locks = new Map<string, Promise<void>>()

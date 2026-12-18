@@ -8,4 +8,4 @@ services:
   - proxy.service
   - proxy.service
   - invalid/service
-labels: {"section":"Eigene"}
+labels: { "section": "Eigene" }

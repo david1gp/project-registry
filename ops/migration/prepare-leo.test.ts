@@ -219,7 +219,12 @@ describe("Leo preparation", () => {
         [preparationScript, "--dry-run", ...(await preparationArguments(directory))],
         {
           ...(Bun.env as Record<string, string>),
-          CADDY_SERVICE_IDENTITY_FILE: join(migrationDirectory, "fixtures", "caddy-service-identity", "root.properties"),
+          CADDY_SERVICE_IDENTITY_FILE: join(
+            migrationDirectory,
+            "fixtures",
+            "caddy-service-identity",
+            "root.properties",
+          ),
         },
       )
 
@@ -271,12 +276,12 @@ describe("Leo preparation", () => {
         fakeBun,
         `#!/bin/sh
 set -eu
-if [ "\$1" = "--version" ]; then
+if [ "$1" = "--version" ]; then
   printf '%s\\n' 'bun-fixture'
   exit 0
 fi
-[ "\$1" = "run" ]
-case "\$2" in
+[ "$1" = "run" ]
+case "$2" in
   build:lib)
     mkdir -p dist node_modules
     printf '%s\\n' 'daemon-fixture' > dist/daemon.js
@@ -284,36 +289,36 @@ case "\$2" in
     ;;
   *caddy-candidate-generate.ts)
     output=''
-    while [ "\$#" -gt 0 ]; do
-      if [ "\$1" = "--output" ]; then output="\$2"; shift 2; else shift; fi
+    while [ "$#" -gt 0 ]; do
+      if [ "$1" = "--output" ]; then output="$2"; shift 2; else shift; fi
     done
-    if [ "\$PROJECT_REGISTRY_OIDC_ISSUER" = 'https://auth.contentoren.de' ] && [ "\$PROJECT_REGISTRY_OIDC_PROVIDER" = 'zitadel' ] && [ "\$PROJECT_REGISTRY_OIDC_CLIENT_ID" = 'fixture-client-id' ] && [ "\$PROJECT_REGISTRY_OIDC_CLIENT_SECRET" = 'super-secret-client' ] && [ "\$PROJECT_REGISTRY_OIDC_COOKIE_SECRET" = 'super-secret-fixture' ]; then printf '%s\\n' matched > "\$OIDC_CANDIDATE_LOG"; else printf '%s\\n' mismatch > "\$OIDC_CANDIDATE_LOG"; exit 92; fi
-     printf '%s\\n' '{}' > "\$output"
+    if [ "$PROJECT_REGISTRY_OIDC_ISSUER" = 'https://auth.contentoren.de' ] && [ "$PROJECT_REGISTRY_OIDC_PROVIDER" = 'zitadel' ] && [ "$PROJECT_REGISTRY_OIDC_CLIENT_ID" = 'fixture-client-id' ] && [ "$PROJECT_REGISTRY_OIDC_CLIENT_SECRET" = 'super-secret-client' ] && [ "$PROJECT_REGISTRY_OIDC_COOKIE_SECRET" = 'super-secret-fixture' ]; then printf '%s\\n' matched > "$OIDC_CANDIDATE_LOG"; else printf '%s\\n' mismatch > "$OIDC_CANDIDATE_LOG"; exit 92; fi
+     printf '%s\\n' '{}' > "$output"
     ;;
   *caddy-admin-config-capture.ts)
-    script="\$2"
+    script="$2"
     shift 2
-    exec "\$REAL_BUN_BIN" run "\$script" "\$@"
+    exec "$REAL_BUN_BIN" run "$script" "$@"
     ;;
    *caddy-semantic-parity.ts)
       legacy=''
       caddy_bin=''
-       while [ "\$#" -gt 0 ]; do
-         case "\$1" in
-           --legacy) legacy="\$2"; shift 2 ;;
-           --caddy-bin) caddy_bin="\$2"; shift 2 ;;
+       while [ "$#" -gt 0 ]; do
+         case "$1" in
+           --legacy) legacy="$2"; shift 2 ;;
+           --caddy-bin) caddy_bin="$2"; shift 2 ;;
            *) shift ;;
          esac
        done
-       if [ "\$PROJECT_REGISTRY_OIDC_ISSUER" = 'https://auth.contentoren.de' ] && [ "\$PROJECT_REGISTRY_OIDC_PROVIDER" = 'zitadel' ] && [ "\$PROJECT_REGISTRY_OIDC_CLIENT_ID" = 'fixture-client-id' ] && [ "\$PROJECT_REGISTRY_OIDC_CLIENT_SECRET" = 'super-secret-client' ] && [ "\$PROJECT_REGISTRY_OIDC_COOKIE_SECRET" = 'super-secret-fixture' ]; then printf '%s\\n' matched > "\$OIDC_PARITY_LOG"; else printf '%s\\n' mismatch > "\$OIDC_PARITY_LOG"; exit 92; fi
-       [ "\$caddy_bin" = "\$PRODUCTION_CADDY_BINARY" ]
-      cp "\$legacy" "\$PARITY_BASELINE"
+       if [ "$PROJECT_REGISTRY_OIDC_ISSUER" = 'https://auth.contentoren.de' ] && [ "$PROJECT_REGISTRY_OIDC_PROVIDER" = 'zitadel' ] && [ "$PROJECT_REGISTRY_OIDC_CLIENT_ID" = 'fixture-client-id' ] && [ "$PROJECT_REGISTRY_OIDC_CLIENT_SECRET" = 'super-secret-client' ] && [ "$PROJECT_REGISTRY_OIDC_COOKIE_SECRET" = 'super-secret-fixture' ]; then printf '%s\\n' matched > "$OIDC_PARITY_LOG"; else printf '%s\\n' mismatch > "$OIDC_PARITY_LOG"; exit 92; fi
+       [ "$caddy_bin" = "$PRODUCTION_CADDY_BINARY" ]
+      cp "$legacy" "$PARITY_BASELINE"
       ;;
    *caddy-dependency-preflight.ts)
-      printf '%s\n' "\$@" > "\$PREFLIGHT_ARGS_LOG"
+      printf '%s\n' "$@" > "$PREFLIGHT_ARGS_LOG"
       ;;
   *)
-    printf 'unexpected fake Bun command: %s\\n' "\$2" >&2
+    printf 'unexpected fake Bun command: %s\\n' "$2" >&2
     exit 1
     ;;
 esac
@@ -328,36 +333,36 @@ esac
         fakeInstall,
         `#!/bin/bash
 set -euo pipefail
-printf '%s\n' "\$*" >> "\$INSTALL_LOG"
+printf '%s\n' "$*" >> "$INSTALL_LOG"
 filtered=()
-while ((\$# > 0)); do
-  case "\$1" in
+while (($# > 0)); do
+  case "$1" in
     -o|-g) shift 2 ;;
-    *) filtered+=("\$1"); shift ;;
+    *) filtered+=("$1"); shift ;;
   esac
 done
-destination="\${filtered[\$((\${#filtered[@]} - 1))]}"
-case "\$destination" in
-  "\$OIDC_DESTINATION"|"\$OIDC_ALIAS_DESTINATION")
+destination="\${filtered[$((\${#filtered[@]} - 1))]}"
+case "$destination" in
+  "$OIDC_DESTINATION"|"$OIDC_ALIAS_DESTINATION")
     backup_found=''
-    for backup in "\$BACKUP_ROOT"/caddy-state-*; do
-      if [ -f "\$backup/caddy-oidc.env" ] && [ -f "\$backup/caddy-oidc-alias.env" ]; then
+    for backup in "$BACKUP_ROOT"/caddy-state-*; do
+      if [ -f "$backup/caddy-oidc.env" ] && [ -f "$backup/caddy-oidc-alias.env" ]; then
         backup_found=1
         break
       fi
     done
-    [ -n "\$backup_found" ] || { printf '%s\\n' 'OIDC destination write happened before backup' >&2; exit 91; }
-    printf '%s\\n' "\$destination" >> "\$OIDC_WRITE_LOG"
+    [ -n "$backup_found" ] || { printf '%s\\n' 'OIDC destination write happened before backup' >&2; exit 91; }
+    printf '%s\\n' "$destination" >> "$OIDC_WRITE_LOG"
     ;;
 esac
 exec /usr/bin/install "\${filtered[@]}"
 `,
       )
-       await Bun.write(
-         fakeId,
-         '#!/bin/sh\nif [ "$1" = "-u" ] && [ "$2" = "--" ]; then printf \'999\\n\'; elif [ "$1" = "-u" ]; then printf \'0\\n\'; else exit 0; fi\n',
-       )
-       await Bun.write(fakeGetent, "#!/bin/sh\nprintf '%s\\n' 'caddy:x:988:'\n")
+      await Bun.write(
+        fakeId,
+        '#!/bin/sh\nif [ "$1" = "-u" ] && [ "$2" = "--" ]; then printf \'999\\n\'; elif [ "$1" = "-u" ]; then printf \'0\\n\'; else exit 0; fi\n',
+      )
+      await Bun.write(fakeGetent, "#!/bin/sh\nprintf '%s\\n' 'caddy:x:988:'\n")
       await Bun.write(fakeChown, "#!/bin/sh\nexit 0\n")
       await chmod(fakeBun, 0o755)
       await chmod(fakeSetcap, 0o755)
@@ -502,11 +507,11 @@ exec /usr/bin/install "\${filtered[@]}"
       expect(await readFile(environment.PARITY_BASELINE, "utf8")).toBe(
         `${JSON.stringify(currentAdminConfig, null, 2)}\n`,
       )
-       const preflightArguments = await readFile(environment.PREFLIGHT_ARGS_LOG, "utf8")
-       expect(preflightArguments).toContain("--allow-missing-backends\n")
-       expect(preflightArguments).toContain("--allow-missing-filesystem\n")
-       expect(preflightArguments).toContain("--caddy-user\nnobody\n")
-       expect(preflightArguments).toContain("--caddy-group\nnogroup\n")
+      const preflightArguments = await readFile(environment.PREFLIGHT_ARGS_LOG, "utf8")
+      expect(preflightArguments).toContain("--allow-missing-backends\n")
+      expect(preflightArguments).toContain("--allow-missing-filesystem\n")
+      expect(preflightArguments).toContain("--caddy-user\nnobody\n")
+      expect(preflightArguments).toContain("--caddy-group\nnogroup\n")
       expect(preflightArguments).toContain("--caddy-working-directory\n/home/caddy\n")
       expect(preflightArguments).toContain("--caddy-access-command\n/usr/sbin/runuser\n")
       expect(adminRequests).toEqual([{ method: "GET", pathname: "/config/" }])
@@ -562,31 +567,31 @@ exec /usr/bin/install "\${filtered[@]}"
         fakeBun,
         `#!/bin/sh
 set -eu
-[ "\$1" = "run" ]
-case "\$2" in
+[ "$1" = "run" ]
+case "$2" in
   *caddy-candidate-generate.ts)
     output=''
-    while [ "\$#" -gt 0 ]; do
-      if [ "\$1" = "--output" ]; then output="\$2"; shift 2; else shift; fi
+    while [ "$#" -gt 0 ]; do
+      if [ "$1" = "--output" ]; then output="$2"; shift 2; else shift; fi
     done
-    printf '%s\\n' '{}' > "\$output"
+    printf '%s\\n' '{}' > "$output"
     ;;
   *caddy-semantic-parity.ts)
     exit 23
     ;;
   *)
-    printf 'unexpected fake Bun command: %s\\n' "\$2" >&2
+    printf 'unexpected fake Bun command: %s\\n' "$2" >&2
     exit 1
     ;;
 esac
 `,
       )
       await Bun.write(fakeSetcap, "#!/bin/sh\nexit 0\n")
-       await Bun.write(
-         fakeId,
-         '#!/bin/sh\nif [ "$1" = "-u" ] && [ "$2" = "--" ]; then printf \'999\\n\'; elif [ "$1" = "-u" ]; then printf \'0\\n\'; else exit 0; fi\n',
-       )
-       await Bun.write(fakeGetent, "#!/bin/sh\nprintf '%s\\n' 'caddy:x:988:'\n")
+      await Bun.write(
+        fakeId,
+        '#!/bin/sh\nif [ "$1" = "-u" ] && [ "$2" = "--" ]; then printf \'999\\n\'; elif [ "$1" = "-u" ]; then printf \'0\\n\'; else exit 0; fi\n',
+      )
+      await Bun.write(fakeGetent, "#!/bin/sh\nprintf '%s\\n' 'caddy:x:988:'\n")
       await chmod(fakeBun, 0o755)
       await chmod(fakeSetcap, 0o755)
       await chmod(fakeId, 0o755)
@@ -639,7 +644,7 @@ esac
   test("does not embed service control or admin API load commands", async () => {
     const script = await readFile(preparationScript, "utf8")
 
-     expect(script).not.toMatch(/\bsystemctl\s+(start|enable|restart|stop|reload|daemon-reload)\b/)
+    expect(script).not.toMatch(/\bsystemctl\s+(start|enable|restart|stop|reload|daemon-reload)\b/)
     expect(script).not.toMatch(/\bcurl\b/)
     expect(script).not.toMatch(/\/load\b/)
     expect(script).not.toMatch(/caddy\s+(run|reload|stop)\b/)
@@ -652,9 +657,9 @@ esac
     expect(script).toContain('"$CADDY_ACCESS_COMMAND" -u "$CADDY_USER" -g "$CADDY_GROUP" -- test -r')
     expect(script).toContain('"$CADDY_ACCESS_COMMAND" -u "$CADDY_USER" -g "$CADDY_GROUP" -- test -x')
     expect(script).toContain('"$CADDY_ACCESS_COMMAND" -u "$CADDY_USER" -g "$CADDY_GROUP" -- test -w')
-    expect(script).not.toContain('install -o caddy -g caddy')
+    expect(script).not.toContain("install -o caddy -g caddy")
     expect(script).toContain('--caddy-access-command "$CADDY_ACCESS_COMMAND"')
-     expect(script).toContain("stage_caddy_unit_unchanged")
+    expect(script).toContain("stage_caddy_unit_unchanged")
     expect(script).not.toContain("caddy_umask")
     expect(script).not.toContain("caddy_access_log_audit")
     expect(script).toContain("access_log_root_preflight")

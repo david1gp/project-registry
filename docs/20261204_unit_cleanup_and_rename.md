@@ -33,6 +33,7 @@
 Inventory: `/tmp/david/legacy-inventory.md` (per owner/project/service/unit with state).
 
 Tasks:
+
 1. Remove legacy references in all owners' registry records (API, root/owner access).
 2. Stop/disable/delete legacy unit files per the rules above (system + user scopes).
 3. Verify services UI shows only managed units for sampled projects.
@@ -40,6 +41,7 @@ Tasks:
 ## Phase 2 – Rename `proj-<p>-<s>` → `<p>-<s>`
 
 Known touch points (project-registry):
+
 - `src/managed-service/managedServiceUnitName.ts:3-6` generator
 - `src/managed-service/managedServiceReconcile.ts:18,67` discovery regex (must match old `proj-*` and new names; ownership via marker), stale cleanup 193-218
 - `src/managed-service/managedServiceSelect.ts:17` project conflict detection by prefix

@@ -1,8 +1,5 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  "files": {
-    "includes": ["**"]
-  },
   "assist": {
     "actions": {
       "source": {
@@ -25,10 +22,19 @@
       "semicolons": "asNeeded"
     }
   },
+  "files": {
+    "includes": ["**"]
+  },
   "linter": {
     "enabled": true,
     "rules": {
       "preset": "recommended",
+      "a11y": {
+        "useSemanticElements": "warn",
+        "noStaticElementInteractions": "warn",
+        "useKeyWithClickEvents": "warn",
+        "noLabelWithoutControl": "warn"
+      },
       "suspicious": {
         "noExplicitAny": "off",
         "noTsIgnore": "off"

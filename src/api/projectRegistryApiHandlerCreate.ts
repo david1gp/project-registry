@@ -7,7 +7,6 @@ import {
   type Result,
   type ResultErr,
 } from "#result"
-import { projectOwnerClaim } from "../zitadel/projectOwnerClaim.js"
 import type { Actor } from "../access/Actor.js"
 import type { ProjectAccess } from "../access/ProjectAccess.js"
 import type { ProjectAccessLogSource } from "../access-log/ProjectAccessLogSource.js"
@@ -71,6 +70,7 @@ import type { ProjectRegistryDaemonZoneGuard } from "../runtime/ProjectRegistryD
 import type { ProjectRegistryDaemonCloudflareDnsStatus } from "../runtime/projectRegistryDaemonCloudflareDnsStatusSchema.js"
 import type { ProjectRegistryDaemonPrivateDnsStatus } from "../runtime/projectRegistryDaemonPrivateDnsStatusSchema.js"
 import type { ProjectRegistryDaemonPrivateTlsStatus } from "../runtime/projectRegistryDaemonPrivateTlsStatusSchema.js"
+import { projectOwnerClaim } from "../zitadel/projectOwnerClaim.js"
 
 type ApiHandlerOptions = {
   repository: ProjectRepository

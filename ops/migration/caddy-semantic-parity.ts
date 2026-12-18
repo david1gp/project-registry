@@ -621,7 +621,12 @@ async function parityRun(options: ParityOptions): PromiseResult<ParityReport> {
     const processRunner =
       options.caddyUser === undefined
         ? undefined
-        : (command: string, args: readonly string[], input: string, processOptions?: Parameters<typeof caddyProcessRun>[3]) =>
+        : (
+            command: string,
+            args: readonly string[],
+            input: string,
+            processOptions?: Parameters<typeof caddyProcessRun>[3],
+          ) =>
             caddyProcessRun(
               options.caddyAccessCommand ?? "/usr/sbin/runuser",
               [
