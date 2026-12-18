@@ -4043,9 +4043,17 @@ describe("project service delete API", () => {
 
 describe("Zitadel project owner claim API", () => {
   test("rejects web actors and fails closed when the socket operation is disabled", async () => {
-    const handler = projectRegistryApiHandlerCreate({ repository: repositoryCreate(), caddyApplication: caddyApplicationCreate() })
+    const handler = projectRegistryApiHandlerCreate({
+      repository: repositoryCreate(),
+      caddyApplication: caddyApplicationCreate(),
+    })
     const path = "/api/v1/zitadel/projects/123/owner-claim"
-    const web = await requestJson(handler, path, { transport: "http", access: socketAccessCreate("tim", "own", {}) }, "POST")
+    const web = await requestJson(
+      handler,
+      path,
+      { transport: "http", access: socketAccessCreate("tim", "own", {}) },
+      "POST",
+    )
     expect(web.response.status).toBe(403)
     const socket = await requestJson(handler, path, { transport: "unix", username: "tim" }, "POST")
     expect(socket.response.status).toBe(503)

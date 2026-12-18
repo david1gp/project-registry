@@ -1195,15 +1195,43 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
 
     if (route.kind === "zitadel-owner-claim") {
       if (context.transport !== "unix") {
-        console.info(JSON.stringify({ event: "zitadel.project-owner.claim", actor: null, projectId: route.projectId, subjectId: null, outcome: "web-forbidden" }))
-        return errorResponse({ code: "projects.forbidden", message: "This operation is available only through the Unix socket.", op: "projectOwnerClaim", status: 403 }, false)
+        console.info(
+          JSON.stringify({
+            event: "zitadel.project-owner.claim",
+            actor: null,
+            projectId: route.projectId,
+            subjectId: null,
+            outcome: "web-forbidden",
+          }),
+        )
+        return errorResponse(
+          {
+            code: "projects.forbidden",
+            message: "This operation is available only through the Unix socket.",
+            op: "projectOwnerClaim",
+            status: 403,
+          },
+          false,
+        )
       }
       const actorR = await resolvedAccess.actorResolve()
       if (!actorR.success) {
-        console.info(JSON.stringify({ event: "zitadel.project-owner.claim", actor: null, projectId: route.projectId, subjectId: null, outcome: "actor-unresolved" }))
+        console.info(
+          JSON.stringify({
+            event: "zitadel.project-owner.claim",
+            actor: null,
+            projectId: route.projectId,
+            subjectId: null,
+            outcome: "actor-unresolved",
+          }),
+        )
         return resultErrorResponse(actorR, false, "projects")
       }
-      const claimR = await projectOwnerClaim({ actor: actorR.data, projectId: route.projectId, config: options.projectOwnerClaimConfig })
+      const claimR = await projectOwnerClaim({
+        actor: actorR.data,
+        projectId: route.projectId,
+        config: options.projectOwnerClaimConfig,
+      })
       if (!claimR.success) return resultErrorResponse(claimR, false, "projects")
       return successResponse(claimR.data)
     }
