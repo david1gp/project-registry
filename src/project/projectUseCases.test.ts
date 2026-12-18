@@ -270,6 +270,40 @@ describe("project move", () => {
 })
 
 describe("project use cases", () => {
+  test("label-only edit keeps stored pagesDomains and owner/name", async () => {
+    const pagesDomains = [
+      { hostname: "freewebkatalog.contentoren.de", pagesProject: "freewebkatalog", purpose: "primary" as const },
+    ]
+    const stored = projectMigrate({
+      schemaVersion: 2,
+      owner: "shared",
+      name: "freewebkatalog",
+      services: [],
+      pagesDomains,
+    })
+    if (!stored.success) throw new Error(stored.errorMessage)
+    const repository = repositoryCreate([stored.data])
+    const access = accessCreate(
+      { subject: "alice-subject", username: "alice", role: "own" },
+      { shared: "shared-member" },
+    )
+
+    const result = await projectEdit(
+      useCaseOptions(repository, access),
+      { owner: "shared", name: "freewebkatalog" },
+      { labels: { team: "web" } },
+      { expectedRevision: currentRevision },
+    )
+
+    expect(result.success).toBe(true)
+    expect(repository.calls.edit[0]?.project).toMatchObject({
+      owner: "shared",
+      name: "freewebkatalog",
+      labels: { team: "web" },
+      pagesDomains,
+    })
+  })
+
   test("default list includes shared membership but not another user's private projects", async () => {
     const repository = repositoryCreate([
       project("alice", "mine"),

@@ -1,4 +1,4 @@
-import { createResultErrorCode, type PromiseResult } from "#result"
+import { createResult, createResultErrorCode, type PromiseResult, type Result } from "#result"
 import type { ProjectRepositoryMutation } from "../project-store/ProjectRepositoryMutation.js"
 import type { Project } from "./Project.js"
 import type { ProjectMutationOptions } from "./ProjectMutationOptions.js"
@@ -139,8 +139,8 @@ function projectEditCanonicalServicesMerge(
   return { ...patch, services }
 }
 
-function projectEditCanonicalInput(existing: ProjectCanonical, input: unknown): unknown {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return input
+function projectEditCanonicalInput(existing: ProjectCanonical, input: unknown): Result<unknown> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return createResult(input)
   const rawPatch = input as Record<string, unknown>
   const patch = projectEditCanonicalServicesMerge(existing, projectEditCanonicalPatch(rawPatch))
   const patchServices = patch.services
@@ -148,13 +148,14 @@ function projectEditCanonicalInput(existing: ProjectCanonical, input: unknown): 
     patch.schemaVersion === 2 ||
     (Array.isArray(patchServices) &&
       patchServices.every((service) => service && typeof service === "object" && !Array.isArray(service)))
-  if (isCanonicalPatch) return projectEditRecordMerge(existing as unknown as Record<string, unknown>, patch)
+  if (isCanonicalPatch)
+    return createResult(projectEditRecordMerge(existing as unknown as Record<string, unknown>, patch))
 
   const legacyR = projectCanonicalToLegacy(existing)
-  if (!legacyR.success) return patch
+  if (!legacyR.success) return legacyR
   const mergedLegacy = projectEditRecordMerge(legacyR.data as unknown as Record<string, unknown>, patch)
   const migrated = projectMigrate(mergedLegacy)
-  if (!migrated.success) return mergedLegacy
+  if (!migrated.success) return createResult(mergedLegacy)
 
   const defaultService = migrated.data.services.find((service) => service.id === "default")
   const selectedService = existing.services.find((service) => service.id === "default") ?? existing.services[0]
@@ -171,11 +172,11 @@ function projectEditCanonicalInput(existing: ProjectCanonical, input: unknown): 
     services.push(defaultService)
   }
   const { services: _migratedServices, ...metadata } = migrated.data
-  return {
+  return createResult({
     ...existing,
     ...metadata,
     services,
-  }
+  })
 }
 
 export async function projectEdit(
@@ -225,7 +226,9 @@ export async function projectEdit(
       })
     : []
 
-  const mergedInput = projectEditCanonicalInput(existingCanonicalR.data, input)
+  const mergedInputR = projectEditCanonicalInput(existingCanonicalR.data, input)
+  if (!mergedInputR.success) return mergedInputR
+  const mergedInput = mergedInputR.data
   const visibilityAppliedInput = projectEditNewServiceVisibilityDefaultApply(mergedInput, key.owner, existingServiceIds)
   // Grandfather this project's existing private domains: the rename
   // migration moves rows zone by zone, so pre-migration claims keep working

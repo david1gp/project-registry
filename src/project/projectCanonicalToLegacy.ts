@@ -9,7 +9,7 @@ export function projectCanonicalToLegacy(input: unknown): Result<Project> {
   const migrated = projectMigrate(input)
   if (!migrated.success) return migrated
 
-  const { schemaVersion: _schemaVersion, services: _services, ...metadata } = migrated.data
+  const { schemaVersion: _schemaVersion, services: _services, pagesDomains: _pagesDomains, ...metadata } = migrated.data
   const service = migrated.data.services.find((candidate) => candidate.id === "default") ?? migrated.data.services[0]
   const legacy: Record<string, unknown> = {
     ...metadata,
