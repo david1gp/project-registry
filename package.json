@@ -14,7 +14,8 @@
     "update:commit": "bun update && git add package.json && bun check && git commit -m \"chore(deps): update dependencies\" && git push",
     "clean": "rm -rf ./dist",
     "reset": "rm -rf ./node_modules",
-    "format": "biome format --write src test package.json tsconfig.json tsconfig.lib.json biome.json"
+    "format": "biome format --write src test package.json tsconfig.json tsconfig.lib.json biome.json",
+    "format:check": "biome format src test package.json tsconfig.json tsconfig.lib.json biome.json"
   },
   "peerDependencies": {
     "@adaptive-ds/result": "^0.6.0"

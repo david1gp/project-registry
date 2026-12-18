@@ -83,10 +83,7 @@ type RetentionMetadata =
   | { version: 1; state: "quarantined"; inactiveAt: number; quarantinedAt: number }
 
 type MetadataRead =
-  | { kind: "missing" }
-  | { kind: "valid"; data: RetentionMetadata }
-  | { kind: "malformed" }
-  | { kind: "unavailable" }
+  { kind: "missing" } | { kind: "valid"; data: RetentionMetadata } | { kind: "malformed" } | { kind: "unavailable" }
 
 type DirectoryChild = {
   name: string

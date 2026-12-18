@@ -689,7 +689,12 @@ describe("projectRegistryCliArgumentsParse", () => {
   test("parses a project-owner claim and rejects invalid identifiers and options", () => {
     const parsed = projectRegistryCliArgumentsParse(["zitadel", "project-owner", "claim", "123"])
     expect(parsed.success && parsed.data.command).toEqual({ kind: "zitadel-project-owner-claim", projectId: "123" })
-    for (const args of [["claim"], ["claim", "not-a-project"], ["claim", "123", "extra"], ["claim", "123", "--owner", "other"]]) {
+    for (const args of [
+      ["claim"],
+      ["claim", "not-a-project"],
+      ["claim", "123", "extra"],
+      ["claim", "123", "--owner", "other"],
+    ]) {
       expect(projectRegistryCliArgumentsParse(["zitadel", "project-owner", ...args]).success).toBe(false)
     }
   })

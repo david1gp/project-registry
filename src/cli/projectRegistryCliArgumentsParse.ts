@@ -655,9 +655,19 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
   if (subject === "zitadel") {
     const projectId = extra[0]
     if (
-      action !== "project-owner" || value !== "claim" || projectId === undefined || !/^[0-9]+$/.test(projectId) ||
-      extra.length !== 1 || hasMutationOptions || hasAccessLogOptions || hasHttp || hasStateOptions ||
-      limit !== undefined || ttlMs !== undefined || pagesProject !== undefined || pagesPurpose !== undefined
+      action !== "project-owner" ||
+      value !== "claim" ||
+      projectId === undefined ||
+      !/^[0-9]+$/.test(projectId) ||
+      extra.length !== 1 ||
+      hasMutationOptions ||
+      hasAccessLogOptions ||
+      hasHttp ||
+      hasStateOptions ||
+      limit !== undefined ||
+      ttlMs !== undefined ||
+      pagesProject !== undefined ||
+      pagesPurpose !== undefined
     )
       return createResultError(op, "Usage: zitadel project-owner claim <zitadelProjectId>.")
     return createResult({ command: { kind: "zitadel-project-owner-claim", projectId }, json, socket })

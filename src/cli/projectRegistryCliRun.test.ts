@@ -2670,14 +2670,17 @@ describe("projectRegistryCliRun", () => {
 
   test("posts owner claims without resolving a registry project owner", async () => {
     const requests: { path: string; method: string }[] = []
-    const exit = await projectRegistryCliRun(["zitadel", "project-owner", "claim", "123", "--json", "--socket", "/tmp/test.sock"], {
-      environment: {},
-      requestFetch: async (input, init) => {
-        requests.push({ path: new URL(String(input)).pathname, method: init?.method ?? "GET" })
-        return Response.json({ success: true, data: { projectId: "123", subjectId: "456", outcome: "granted" } })
+    const exit = await projectRegistryCliRun(
+      ["zitadel", "project-owner", "claim", "123", "--json", "--socket", "/tmp/test.sock"],
+      {
+        environment: {},
+        requestFetch: async (input, init) => {
+          requests.push({ path: new URL(String(input)).pathname, method: init?.method ?? "GET" })
+          return Response.json({ success: true, data: { projectId: "123", subjectId: "456", outcome: "granted" } })
+        },
+        stdout: () => {},
       },
-      stdout: () => {},
-    })
+    )
     expect(exit).toBe(0)
     expect(requests).toEqual([{ path: "/api/v1/zitadel/projects/123/owner-claim", method: "POST" }])
   })

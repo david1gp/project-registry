@@ -251,7 +251,12 @@ export function projectRegistryDaemonConfigFromEnv(
     const claimToken = values.PROJECT_REGISTRY_ZITADEL_OWNER_CLAIM_TOKEN
     const claimSubjectsValue = values.PROJECT_REGISTRY_ZITADEL_OWNER_CLAIM_SUBJECTS
     const claimMaxAgeValue = values.PROJECT_REGISTRY_ZITADEL_OWNER_CLAIM_MAX_AGE_MINUTES
-    const claimConfigured = [values.PROJECT_REGISTRY_ZITADEL_OWNER_CLAIM_ISSUER, claimToken, claimSubjectsValue, claimMaxAgeValue].some((value) => value !== undefined)
+    const claimConfigured = [
+      values.PROJECT_REGISTRY_ZITADEL_OWNER_CLAIM_ISSUER,
+      claimToken,
+      claimSubjectsValue,
+      claimMaxAgeValue,
+    ].some((value) => value !== undefined)
     const claimSubjects: Record<string, { orgId: string; subjectId: string }> = Object.create(null)
     if (claimConfigured) {
       if (!claimToken?.trim() || !claimSubjectsValue?.trim() || !claimIssuer) {
