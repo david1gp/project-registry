@@ -49,8 +49,66 @@ function fileServer(options: StaticRouteOptions): Record<string, unknown> {
   return options.browse === undefined ? { handler: "file_server" } : { handler: "file_server", browse: options.browse }
 }
 
+function permanentRedirect(location: string): Record<string, unknown> {
+  return {
+    handler: "subroute",
+    routes: [
+      {
+        match: [{ vars_regexp: { "{http.request.uri.query}": { pattern: "." } } }],
+        handle: [
+          {
+            handler: "static_response",
+            status_code: 308,
+            headers: { Location: [`${location}?{http.request.uri.query}`] },
+          },
+        ],
+      },
+      { handle: [{ handler: "static_response", status_code: 308, headers: { Location: [location] } }] },
+    ],
+  }
+}
+
+// Pages trailing-slash redirects: `/foo/` → `/foo` (foo.html only), `/foo` → `/foo/` (foo/index.html only).
+function trailingSlashRoutes(root: string): Record<string, unknown>[] {
+  const withoutSlash = "{http.regexp.pages_slash.1}"
+  return [
+    {
+      match: [{ path_regexp: { name: "pages_slash", pattern: "^(/[^/]+(?:/[^/]+)*)/$" } }],
+      handle: [
+        {
+          handler: "subroute",
+          routes: [
+            {
+              match: [
+                {
+                  file: { root, try_files: [`${withoutSlash}.html`] },
+                  not: [{ file: { root, try_files: [`${uriPath}index.html`] } }],
+                },
+              ],
+              handle: [permanentRedirect(withoutSlash)],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      match: [
+        {
+          not: [{ path_regexp: { pattern: "/$" } }, { file: { root, try_files: [uriPath, `${uriPath}.html`] } }],
+          file: { root, try_files: [`${uriPath}/index.html`] },
+        },
+      ],
+      handle: [permanentRedirect(`${uriPath}/`)],
+    },
+  ]
+}
+
+const spaAssetPattern =
+  "(?i)\\.(?:js|mjs|cjs|css|map|json|txt|xml|webmanifest|wasm|png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|woff2?|ttf|otf|eot|mp4|webm|mp3|wav|ogg|pdf)$"
+
 function fileRoutes(root: string, assets: boolean, options: StaticRouteOptions): Record<string, unknown>[] {
   const routes: Record<string, unknown>[] = [
+    ...(assets ? [] : trailingSlashRoutes(root)),
     {
       match: [
         { file: { root, try_files: assets ? [uriPath] : [uriPath, `${uriPath}.html`, `${uriPath}/index.html`] } },
@@ -60,7 +118,7 @@ function fileRoutes(root: string, assets: boolean, options: StaticRouteOptions):
   ]
   if (options.spa === true && !assets) {
     routes.push({
-      match: [{ not: [{ path_regexp: { pattern: "\\.[^/]+$" } }], file: { root, try_files: ["/index.html"] } }],
+      match: [{ not: [{ path_regexp: { pattern: spaAssetPattern } }], file: { root, try_files: ["/index.html"] } }],
       handle: [{ handler: "rewrite", uri: "/index.html" }, fileServer(options)],
     })
   }
