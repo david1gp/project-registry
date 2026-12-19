@@ -297,55 +297,65 @@ function proxyAssetsRoute(caddy: ProjectCaddy): Record<string, unknown> {
   }
 }
 
-function staticHandles(caddy: ProjectCaddy, spaRewrite: boolean = true): Record<string, unknown>[] {
-  const handles: Record<string, unknown>[] = [{ handler: "vars", root: caddy.path }]
-  if (caddy.spa === true && spaRewrite) {
-    handles.push({
-      handler: "rewrite",
-      uri: "{http.matchers.file.relative}",
+function staticFileServer(caddy: ProjectCaddy): Record<string, unknown> {
+  const fileServer: Record<string, unknown> = { handler: "file_server" }
+  if (caddy.browse) fileServer.browse = caddy.browseTemplate ? { template_file: caddy.browseTemplate } : {}
+  return fileServer
+}
+
+function staticRoute(caddy: ProjectCaddy, assets = false): Record<string, unknown> {
+  const path = "{http.request.uri.path}"
+  const routes: Record<string, unknown>[] = [
+    {
+      match: [
+        { file: { root: caddy.path, try_files: assets ? [path] : [path, `${path}.html`, `${path}/index.html`] } },
+      ],
+      handle: [{ handler: "rewrite", uri: "{http.matchers.file.relative}" }, staticFileServer(caddy)],
+    },
+  ]
+  if (caddy.spa === true && !assets) {
+    routes.push({
+      match: [
+        { not: [{ path_regexp: { pattern: "\\.[^/]+$" } }], file: { root: caddy.path, try_files: ["/index.html"] } },
+      ],
+      handle: [{ handler: "rewrite", uri: "/index.html" }, staticFileServer(caddy)],
     })
   }
-
-  const fileServer: Record<string, unknown> = { handler: "file_server" }
-  if (caddy.browse) {
-    fileServer.browse = caddy.browseTemplate ? { template_file: caddy.browseTemplate } : {}
-  }
-  handles.push(fileServer)
-  return handles
-}
-
-function staticSpaFileMatcher(caddy: ProjectCaddy): Record<string, unknown> {
+  routes.push({
+    match: [{ file: { root: caddy.path, try_files: ["/404.html"] } }],
+    handle: [
+      { handler: "rewrite", uri: "/404.html" },
+      { handler: "file_server", status_code: 404 },
+    ],
+  })
+  routes.push({ handle: [staticFileServer(caddy)] })
   return {
-    file: {
-      root: caddy.path,
-      try_files: ["{http.request.uri.path}", "/index.html"],
-    },
+    ...(assets ? { match: [{ path: [webAssetsCachePath] }] } : {}),
+    handle: [
+      webEncodeHandler(),
+      webStaticRevalidateHandler(),
+      ...(assets ? [webAssetsCacheHandler()] : []),
+      { handler: "vars", root: caddy.path },
+      { handler: "subroute", routes },
+    ],
   }
 }
 
-function staticRoute(caddy: ProjectCaddy): Record<string, unknown> {
-  const handles = [webEncodeHandler(), webStaticRevalidateHandler(), ...staticHandles(caddy)]
-  if (caddy.spa === true) {
-    return {
-      match: [staticSpaFileMatcher(caddy)],
-      handle: handles,
-    }
-  }
-
-  return { handle: handles }
-}
-
-// The asset route never falls back to index.html: a missing file is a 404
-// from file_server, and the 2xx require above keeps the immutable header off
-// it. The SPA fallback stays only on the general static route.
 function staticAssetsRoute(caddy: ProjectCaddy): Record<string, unknown> {
-  // No request-file matcher and no SPA rewrite here: without a file matcher
-  // `{http.matchers.file.relative}` would be empty, and a try_files fallback
-  // would serve index.html with an asset URL. file_server 404s instead.
-  const handle = [webEncodeHandler(), webAssetsCacheHandler(), ...staticHandles(caddy, false)]
+  return staticRoute(caddy, true)
+}
+
+function staticHealthRoute(): Record<string, unknown> {
   return {
-    match: [{ path: [webAssetsCachePath] }],
-    handle,
+    match: [{ path: ["/__preview/health"] }],
+    handle: [
+      {
+        handler: "static_response",
+        status_code: 200,
+        headers: { "Content-Type": ["application/json"] },
+        body: '{"status":"ok"}',
+      },
+    ],
   }
 }
 
@@ -437,21 +447,20 @@ function projectRoute(route: CaddyProjectRoute, options: CaddyConfigOptions): Re
           {
             handler: "subroute",
             routes: [
-              {
-                handle: [
-                  oidcHandler(options.oidc.providerName),
-                  ...(staticProjectRoute.handle as Record<string, unknown>[]),
-                ],
-                ...(staticProjectRoute.match ? { match: staticProjectRoute.match } : {}),
-              },
+              { handle: [oidcHandler(options.oidc.providerName)] },
+              staticHealthRoute(),
+              staticAssetsRoute(caddy),
+              staticProjectRoute,
             ],
           },
         ],
       })
+      inner.push(staticHealthRoute())
       inner.push(staticAssetsRoute(caddy))
       inner.push(staticProjectRoute)
     }
   } else if (caddy.kind === "static") {
+    inner.push(staticHealthRoute())
     inner.push(staticAssetsRoute(caddy))
     inner.push(staticRoute(caddy))
   } else {

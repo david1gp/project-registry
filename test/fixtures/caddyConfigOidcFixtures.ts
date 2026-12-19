@@ -1,5 +1,6 @@
 import type { Project } from "../../src/project/Project.js"
 import { caddyConfigGenerateFixtures } from "./caddyConfigGenerateFixtures.js"
+import { caddyStaticRouteFixtures } from "./caddyStaticRouteFixtures.js"
 
 const oidcHandler = {
   handler: "oidc",
@@ -14,14 +15,6 @@ const oidcHandler = {
       },
     },
   ],
-}
-
-const staticRevalidateHandler = {
-  handler: "headers",
-  response: {
-    require: { headers: { "Cache-Control": null } },
-    set: { "Cache-Control": ["no-cache"] },
-  },
 }
 
 const encodeHandler = {
@@ -114,6 +107,8 @@ const internalProxyRoute = {
   ],
 }
 
+const demosRoot = "/home/leo/projects/demos"
+
 const dotfileDenyRoute = {
   match: [{ not: [{ path: ["/.well-known", "/.well-known/*"] }], path_regexp: { pattern: "(^|/)\\." } }],
   handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
@@ -131,23 +126,9 @@ const internalStaticRoute = {
         },
         { handle: [oidcHandler] },
         dotfileDenyRoute,
-        {
-          match: assetsCacheMatch,
-          handle: [
-            encodeHandler,
-            assetsCacheHandler,
-            { handler: "vars", root: "/home/leo/projects/demos" },
-            { handler: "file_server", browse: {} },
-          ],
-        },
-        {
-          handle: [
-            encodeHandler,
-            staticRevalidateHandler,
-            { handler: "vars", root: "/home/leo/projects/demos" },
-            { handler: "file_server", browse: {} },
-          ],
-        },
+        caddyStaticRouteFixtures.health,
+        caddyStaticRouteFixtures.assets(demosRoot, { browse: {} }),
+        caddyStaticRouteFixtures.general(demosRoot, { browse: {} }),
       ],
     },
   ],
@@ -216,36 +197,17 @@ const pathStaticRoute = {
             {
               handler: "subroute",
               routes: [
-                {
-                  handle: [
-                    oidcHandler,
-                    encodeHandler,
-                    staticRevalidateHandler,
-                    { handler: "vars", root: "/home/leo/projects/demos" },
-                    { handler: "file_server", browse: {} },
-                  ],
-                },
+                { handle: [oidcHandler] },
+                caddyStaticRouteFixtures.health,
+                caddyStaticRouteFixtures.assets(demosRoot, { browse: {} }),
+                caddyStaticRouteFixtures.general(demosRoot, { browse: {} }),
               ],
             },
           ],
         },
-        {
-          match: assetsCacheMatch,
-          handle: [
-            encodeHandler,
-            assetsCacheHandler,
-            { handler: "vars", root: "/home/leo/projects/demos" },
-            { handler: "file_server", browse: {} },
-          ],
-        },
-        {
-          handle: [
-            encodeHandler,
-            staticRevalidateHandler,
-            { handler: "vars", root: "/home/leo/projects/demos" },
-            { handler: "file_server", browse: {} },
-          ],
-        },
+        caddyStaticRouteFixtures.health,
+        caddyStaticRouteFixtures.assets(demosRoot, { browse: {} }),
+        caddyStaticRouteFixtures.general(demosRoot, { browse: {} }),
       ],
     },
   ],

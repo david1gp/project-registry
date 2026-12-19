@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { caddyConfigGenerateFixtures } from "../../test/fixtures/caddyConfigGenerateFixtures.js"
 import { caddyConfigOidcFixtures } from "../../test/fixtures/caddyConfigOidcFixtures.js"
+import { caddyStaticRouteFixtures as staticRoutes } from "../../test/fixtures/caddyStaticRouteFixtures.js"
 import { projectNormalize } from "../project/projectNormalize.js"
 import { projectPortNext } from "../project/projectPortNext.js"
 import { caddyConfigGenerate } from "./caddyConfigGenerate.js"
@@ -113,16 +114,10 @@ describe("caddyConfigGenerate", () => {
     expect(proxy[1]!.handler).toBe("reverse_proxy")
     expect(proxy[1]!.upstreams).toEqual([{ dial: "localhost:4100" }])
 
-    expect(innerRoutesOf(routes[1]!).at(-1)!.handle).toEqual([
-      {
-        handler: "encode",
-        encodings: { zstd: {}, gzip: {} },
-        prefer: ["zstd", "gzip"],
-        minimum_length: 512,
-      },
-      staticRevalidateHandler,
-      { handler: "vars", root: "/srv/assets" },
-      { handler: "file_server" },
+    expect(innerRoutesOf(routes[1]!).slice(-3)).toEqual([
+      staticRoutes.health,
+      staticRoutes.assets("/srv/assets"),
+      staticRoutes.general("/srv/assets"),
     ])
   })
 
@@ -316,6 +311,37 @@ describe("caddyConfigGenerate", () => {
     }
   })
 
+  test("protects static health with full and path-scoped OIDC gates", () => {
+    for (const oidcPaths of [undefined, ["/__preview/*"]]) {
+      const result = caddyConfigGenerate(
+        [
+          {
+            ...caddyConfigGenerateFixtures.internalStatic,
+            caddy: { ...caddyConfigGenerateFixtures.internalStatic.caddy, oidcPaths },
+          },
+        ],
+        { oidc: caddyConfigOidcFixtures.options },
+      )
+      expect(result.success).toBe(true)
+      if (!result.success) continue
+      const inner = innerRoutesOf(routesOf(result.data)[0]!)
+      if (oidcPaths === undefined) {
+        expect((inner[1]!.handle as Array<{ handler: string }>)[0]!.handler).toBe("oidc")
+        expect(
+          inner.findIndex((route) => JSON.stringify(route.match) === JSON.stringify([{ path: ["/__preview/health"] }])),
+        ).toBeGreaterThan(1)
+      } else {
+        const gate = inner.find((route) => JSON.stringify(route.match) === JSON.stringify([{ path: oidcPaths }]))!
+        const routes = (gate.handle as Array<{ routes: Array<Record<string, unknown>> }>)[0]!.routes
+        expect((routes[0]!.handle as Array<{ handler: string }>)[0]!.handler).toBe("oidc")
+        expect(routes[1]!.match).toEqual([{ path: ["/__preview/health"] }])
+        expect(inner.indexOf(gate)).toBeLessThan(
+          inner.findIndex((route) => JSON.stringify(route.match) === JSON.stringify([{ path: ["/__preview/health"] }])),
+        )
+      }
+    }
+  })
+
   test("places a full internal gate before docs and path gates before the fallback", () => {
     const internal = caddyConfigGenerate(
       [
@@ -472,17 +498,7 @@ describe("caddyConfigGenerate", () => {
     ])
     const terminal = innerRoutesOf(route).at(-1)!
     expect(terminal.match).toBeUndefined()
-    expect(terminal.handle).toEqual([
-      {
-        handler: "encode",
-        encodings: { zstd: {}, gzip: {} },
-        prefer: ["zstd", "gzip"],
-        minimum_length: 512,
-      },
-      staticRevalidateHandler,
-      { handler: "vars", root: "/home/leo/projects/demos" },
-      { handler: "file_server" },
-    ])
+    expect(terminal).toEqual(staticRoutes.general("/home/leo/projects/demos"))
   })
 
   test("preserves upstream headers and flush interval together", () => {
@@ -582,8 +598,9 @@ describe("caddyConfigGenerate", () => {
       expect(result.success).toBe(true)
       if (!result.success) continue
 
-      const terminal = innerRoutesOf(routesOf(result.data)[0]!).at(-1)!.handle as Array<Record<string, unknown>>
-      expect(terminal[3]!.browse).toEqual(browse)
+      const inner = innerRoutesOf(routesOf(result.data)[0]!)
+      expect(inner.at(-1)).toEqual(staticRoutes.general("/home/leo/projects/demos", { browse }))
+      expect(inner.at(-2)).toEqual(staticRoutes.assets("/home/leo/projects/demos", { browse }))
     }
   })
 
@@ -599,19 +616,12 @@ describe("caddyConfigGenerate", () => {
     if (!result.success) return
 
     const inner = innerRoutesOf(routesOf(result.data)[0]!)
-    expect(inner).toHaveLength(4)
-    expect(inner.at(-3)).toEqual(dotfileDenial)
-    expect(inner.at(-2)!.match).toEqual([{ path: ["/assets/*"] }])
-    expect(inner.at(-1)!.handle).toEqual([
-      {
-        handler: "encode",
-        encodings: { zstd: {}, gzip: {} },
-        prefer: ["zstd", "gzip"],
-        minimum_length: 512,
-      },
-      staticRevalidateHandler,
-      { handler: "vars", root: "/home/leo/projects/demos" },
-      { handler: "file_server" },
+    expect(inner).toHaveLength(5)
+    expect(inner[1]).toEqual(dotfileDenial)
+    expect(inner.slice(2)).toEqual([
+      staticRoutes.health,
+      staticRoutes.assets("/home/leo/projects/demos"),
+      staticRoutes.general("/home/leo/projects/demos"),
     ])
   })
 
@@ -718,19 +728,20 @@ describe("caddyConfigGenerate", () => {
     expect(defaultResult.success).toBe(true)
     if (!defaultResult.success) return
 
-    const defaultTerminal = innerRoutesOf(routesOf(defaultResult.data)[0]!).at(-1)!.handle as Array<
-      Record<string, unknown>
-    >
-    expect(defaultTerminal[3]!.browse).toEqual({})
+    expect(innerRoutesOf(routesOf(defaultResult.data)[0]!).at(-1)).toEqual(
+      staticRoutes.general("/home/leo/projects/demos", { browse: {} }),
+    )
 
     const customResult = caddyConfigGenerate([caddyConfigGenerateFixtures.staticFeatures])
     expect(customResult.success).toBe(true)
     if (!customResult.success) return
 
-    const customTerminal = innerRoutesOf(routesOf(customResult.data)[0]!).at(-1)!.handle as Array<
-      Record<string, unknown>
-    >
-    expect(customTerminal[4]!.browse).toEqual({ template_file: "/home/leo/templates/browse.html" })
+    expect(innerRoutesOf(routesOf(customResult.data)[0]!).at(-1)).toEqual(
+      staticRoutes.general("/home/leo/projects/blue", {
+        browse: { template_file: "/home/leo/templates/browse.html" },
+        spa: true,
+      }),
+    )
   })
 
   test("denies dot-segments on every static route except /.well-known, before any file server", () => {
@@ -763,33 +774,11 @@ describe("caddyConfigGenerate", () => {
         },
       ],
     })
-    expect(inner[5]).toEqual({
-      match: [{ path: ["/assets/*"] }],
-      handle: [
-        {
-          handler: "encode",
-          encodings: { zstd: {}, gzip: {} },
-          prefer: ["zstd", "gzip"],
-          minimum_length: 512,
-        },
-        {
-          handler: "headers",
-          response: {
-            require: assetsCacheRequire,
-            set: { "Cache-Control": ["public, max-age=31536000, immutable"] },
-          },
-        },
-        { handler: "vars", root: "/home/leo/projects/blue" },
-        { handler: "file_server", browse: { template_file: "/home/leo/templates/browse.html" } },
-      ],
-    })
-    expect(inner[6]!.match).toEqual([
-      {
-        file: {
-          root: "/home/leo/projects/blue",
-          try_files: ["{http.request.uri.path}", "/index.html"],
-        },
-      },
+    const browse = { template_file: "/home/leo/templates/browse.html" }
+    expect(inner.slice(5)).toEqual([
+      staticRoutes.health,
+      staticRoutes.assets("/home/leo/projects/blue", { browse, spa: true }),
+      staticRoutes.general("/home/leo/projects/blue", { browse, spa: true }),
     ])
   })
 
@@ -810,8 +799,7 @@ describe("caddyConfigGenerate", () => {
       "encode",
       "headers",
       "vars",
-      "rewrite",
-      "file_server",
+      "subroute",
     ])
   })
 
@@ -823,8 +811,10 @@ describe("caddyConfigGenerate", () => {
 
     const terminal = innerRoutesOf(routesOf(result.data)[0]!).at(-1)!
     expect(terminal.match).toBeUndefined()
-    expect(JSON.stringify(terminal)).not.toContain("try_files")
-    expect(JSON.stringify(terminal)).not.toContain('"handler":"rewrite"')
+    expect(terminal).toEqual(staticRoutes.general("/home/leo/projects/demos"))
+    // Clean URLs and 404.html only: nothing ever falls back to /index.html.
+    expect(JSON.stringify(terminal)).not.toContain('"try_files":["/index.html"]')
+    expect(JSON.stringify(terminal)).not.toContain('"uri":"/index.html"')
   })
 
   test("skips docs routes when docs are enabled but no docs root exists", () => {
@@ -1000,9 +990,13 @@ describe("caddyConfigGenerate", () => {
     expect((assets.handle as Array<Record<string, unknown>>).map((handler) => handler.handler)).toEqual([
       "encode",
       "headers",
+      "headers",
       "vars",
-      "file_server",
+      "subroute",
     ])
+    // The SPA fallback lives only on the general route.
+    expect(JSON.stringify(assets)).not.toContain("index.html")
+    expect(JSON.stringify(inner.at(-1))).toContain('"uri":"/index.html"')
     expect(JSON.stringify(inner.at(-1))).not.toContain("immutable")
   })
 
@@ -1015,19 +1009,16 @@ describe("caddyConfigGenerate", () => {
       const inner = innerRoutesOf(routesOf(result.data)[0]!)
       const general = inner.at(-1)!
       const handlers = general.handle as Array<Record<string, unknown>>
-      expect(handlers.map((handler) => handler.handler)).toEqual([
-        "encode",
-        "headers",
-        "vars",
-        "rewrite",
-        "file_server",
-      ])
+      expect(handlers.map((handler) => handler.handler)).toEqual(["encode", "headers", "vars", "subroute"])
       expect(handlers[1]).toEqual(staticRevalidateHandler)
-      expect(JSON.stringify(general.match)).toContain("try_files")
+      expect(JSON.stringify(handlers[3])).toContain("try_files")
       // No status/content-type filter: HTML, SPA fallback and data files all revalidate.
       expect(JSON.stringify(handlers[1])).not.toContain("status_code")
-      // The immutable asset route is untouched.
-      expect(JSON.stringify(inner.at(-2))).not.toContain("no-cache")
+      // The asset route revalidates too, but its immutable header runs first
+      // (inner wrapper) on 2xx assets, so no-cache only covers misses.
+      const assetsHandlers = inner.at(-2)!.handle as Array<Record<string, unknown>>
+      expect(assetsHandlers[1]).toEqual(staticRevalidateHandler)
+      expect(JSON.stringify(assetsHandlers[2])).toContain("immutable")
     }
   })
 
@@ -1051,12 +1042,11 @@ describe("caddyConfigGenerate", () => {
       expect(assets).toHaveLength(1)
       expect(assets[0]!.match).toEqual([{ path: ["/assets/*"] }])
 
-      const require = (
-        ((assets[0]!.handle as Array<Record<string, unknown>>)[1] as Record<string, unknown>).response as Record<
-          string,
-          unknown
-        >
-      ).require as Record<string, unknown>
+      const cacheHandler = (assets[0]!.handle as Array<Record<string, unknown>>).find((handler) =>
+        JSON.stringify(handler).includes("immutable"),
+      )!
+      expect(cacheHandler.handler).toBe("headers")
+      const require = (cacheHandler.response as Record<string, unknown>).require as Record<string, unknown>
       // 2xx only, so 404s never match; HTML fallbacks fail the allowlist.
       expect(require.status_code).toEqual([2])
       const headers = require.headers as Record<string, unknown>
@@ -1065,12 +1055,18 @@ describe("caddyConfigGenerate", () => {
       expect(contentTypes).toEqual(assetsCacheContentTypes)
       expect(contentTypes.some((value) => value.includes("html"))).toBe(false)
 
-      // Static SPA sites: no file matcher and no rewrite on the asset route,
-      // so a missing file 404s from file_server instead of serving index.html.
-      const handle = assets[0]!.handle as Array<Record<string, unknown>>
+      // The asset route never tries index.html, so a missing chunk 404s
+      // (404.html with status 404 on static sites) instead of serving the SPA shell.
       expect(JSON.stringify(assets[0]!.match)).not.toContain("try_files")
-      expect(handle.map((handler) => handler.handler)).not.toContain("rewrite")
-      expect(JSON.stringify(handle)).not.toContain("index.html")
+      expect(JSON.stringify(assets[0]!.handle)).not.toContain("index.html")
+      if (project.caddy.kind === "static") {
+        expect(assets[0]).toEqual(
+          staticRoutes.assets("/home/leo/projects/blue", {
+            browse: { template_file: "/home/leo/templates/browse.html" },
+            spa: true,
+          }),
+        )
+      }
     }
   })
 
