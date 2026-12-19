@@ -37,15 +37,9 @@ const assetsCacheContentTypes = [
   "application/json*",
 ]
 
-const pagesControlDenial = {
-  match: [{ path: ["/_headers", "/_redirects", "/_routes.json", "/_worker.js"] }],
-  handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
-}
+const pagesControlDenial = staticRoutes.controlFileDenial
 
-const dotfileDenial = {
-  match: [{ not: [{ path: ["/.well-known", "/.well-known/*"] }], path_regexp: { pattern: "(^|/)\\." } }],
-  handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
-}
+const dotfileDenial = staticRoutes.dotfileDenial
 
 const staticRevalidateHandler = {
   handler: "headers",
@@ -1248,10 +1242,10 @@ describe("caddyConfigGenerate static Pages URL handling", () => {
 
   test("redirects trailing slashes before serving files, never on /assets/*", () => {
     const routes = generalSubroutes(false)
-    expect(JSON.stringify(routes[0])).toContain("pages_slash")
-    expect(JSON.stringify(routes[0])).toContain('"status_code":308')
-    expect(JSON.stringify(routes[1])).toContain('"Location":["{http.request.uri.path}/"]')
-    expect(JSON.stringify(routes[2]!.match)).toContain("{http.request.uri.path}.html")
+    expect(JSON.stringify(routes[2])).toContain("pages_slash")
+    expect(JSON.stringify(routes[2])).toContain('"status_code":308')
+    expect(JSON.stringify(routes[3])).toContain('"Location":["{http.request.uri.path}/"]')
+    expect(JSON.stringify(routes[4]!.match)).toContain("{http.request.uri.path}.html")
     const result = caddyConfigGenerate([caddyConfigGenerateFixtures.static])
     if (!result.success) throw new Error(result.errorMessage)
     const assets = innerRoutesOf(routesOf(result.data)[0]!).at(-2)!
@@ -1285,5 +1279,74 @@ describe("caddyConfigGenerate static Pages URL handling", () => {
       "/s.xml",
     ])
       expect(regex.test(path)).toBe(true)
+  })
+})
+
+describe("caddyConfigGenerate static .html canonicalization and 404 caching", () => {
+  test("canonicalizes .html first on both static routes, only for existing files and never after a rewrite", () => {
+    const result = caddyConfigGenerate([caddyConfigGenerateFixtures.static])
+    if (!result.success) throw new Error(result.errorMessage)
+    const inner = innerRoutesOf(routesOf(result.data)[0]!)
+    for (const route of inner.slice(-2)) {
+      const routes = (route.handle as Array<{ routes?: Array<Record<string, unknown>> }>).at(-1)!.routes!
+      const [index, html] = routes.map((entry) => JSON.stringify(entry))
+      expect(index).toContain("pages_index")
+      expect(html).toContain("pages_html")
+      for (const serialized of [index, html]) {
+        expect(serialized).toContain('"try_files":["{http.request.uri.path}"]')
+        expect(serialized).toContain('"not":[{"vars":{"pages_rewritten":["1"]}}')
+        expect(serialized).toContain('"status_code":308')
+      }
+    }
+  })
+
+  test("canonical captures keep the query-free path and never yield a protocol-relative Location", () => {
+    const index = /^((?:\/[^/]+)*)\/index\.html$/
+    const html = /^(\/(?:[^/]+\/)*[^/]+)\.html$/
+    expect(index.exec("/index.html")?.[1]).toBe("")
+    expect(index.exec("/foo/bar/index.html")?.[1]).toBe("/foo/bar")
+    expect(index.exec("//evil.example/index.html")).toBeNull()
+    expect(html.exec("/datenschutz.html")?.[1]).toBe("/datenschutz")
+    expect(html.exec("/a/b.html")?.[1]).toBe("/a/b")
+    expect(html.exec("//evil.example.html")).toBeNull()
+    expect(html.exec("/.html")).toBeNull()
+  })
+
+  test("static 404s are no-store without _headers; proxies keep their plain dotfile 404", () => {
+    const rules = {
+      redirects: [],
+      headers: [{ pattern: "/*", set: [["X-A", "1"]] as Array<[string, string]>, detach: [] }],
+    }
+    const root = caddyConfigGenerateFixtures.static.caddy.path
+    const result = caddyConfigGenerate([caddyConfigGenerateFixtures.static], {}, new Map([[root, rules]]))
+    if (!result.success) throw new Error(result.errorMessage)
+    const general = innerRoutesOf(routesOf(result.data)[0]!).at(-1)!
+    const routes = (general.handle as Array<{ routes?: Array<Record<string, unknown>> }>).at(-1)!.routes!
+    const notFoundPage = routes.find((route) => JSON.stringify(route).includes('"/404.html"'))!
+    expect(notFoundPage.handle).toEqual([
+      { handler: "rewrite", uri: "/404.html" },
+      { handler: "headers", response: { set: { "Cache-Control": ["no-store"] } } },
+      { handler: "file_server", status_code: 404 },
+    ])
+    expect(routes.at(-1)).toEqual({ handle: [staticRoutes.notFound()] })
+    expect(JSON.stringify(routes.slice(-2))).not.toContain("pages_h0")
+    const proxies = Object.values(caddyConfigGenerateFixtures).filter(
+      (project) => (project as { caddy?: { kind?: string } }).caddy?.kind === "proxy",
+    )
+    const dotfileProxy = {
+      ...caddyConfigGenerateFixtures.proxy,
+      caddy: { ...caddyConfigGenerateFixtures.proxy.caddy, denyDotfiles: true },
+    }
+    const dotfileGenerated = caddyConfigGenerate([dotfileProxy])
+    if (!dotfileGenerated.success) throw new Error(dotfileGenerated.errorMessage)
+    expect(innerRoutesOf(routesOf(dotfileGenerated.data)[0]!)).toContainEqual({
+      match: staticRoutes.dotfileDenial.match,
+      handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
+    })
+    for (const project of proxies) {
+      const generated = caddyConfigGenerate([project])
+      if (!generated.success) throw new Error(generated.errorMessage)
+      expect(JSON.stringify(generated.data)).not.toContain("no-store")
+    }
   })
 })

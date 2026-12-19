@@ -109,10 +109,7 @@ const internalProxyRoute = {
 
 const demosRoot = "/home/leo/projects/demos"
 
-const dotfileDenyRoute = {
-  match: [{ not: [{ path: ["/.well-known", "/.well-known/*"] }], path_regexp: { pattern: "(^|/)\\." } }],
-  handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
-}
+const dotfileDenyRoute = caddyStaticRouteFixtures.dotfileDenial
 
 const internalStaticRoute = {
   match: [{ host: ["demos.example"] }],
@@ -125,10 +122,7 @@ const internalStaticRoute = {
           handle: [{ handler: "headers", response: { set: { Routed: ["static"] } } }],
         },
         { handle: [oidcHandler] },
-        {
-          match: [{ path: ["/_headers", "/_redirects", "/_routes.json", "/_worker.js"] }],
-          handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
-        },
+        caddyStaticRouteFixtures.controlFileDenial,
         dotfileDenyRoute,
         caddyStaticRouteFixtures.health,
         caddyStaticRouteFixtures.assets(demosRoot, { browse: {} }),
@@ -194,10 +188,7 @@ const pathStaticRoute = {
         {
           handle: [{ handler: "headers", response: { set: { Routed: ["static"] } } }],
         },
-        {
-          match: [{ path: ["/_headers", "/_redirects", "/_routes.json", "/_worker.js"] }],
-          handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
-        },
+        caddyStaticRouteFixtures.controlFileDenial,
         dotfileDenyRoute,
         {
           match: [{ path: ["/private/*", "/admin"] }],

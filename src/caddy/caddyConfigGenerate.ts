@@ -12,6 +12,7 @@ import type { CaddyPagesRules } from "./CaddyPagesRules.js"
 import type { CaddyConfigOptions, OidcOptions } from "./caddyConfigOptionsSchema.js"
 import { caddyConfigOptionsSchema } from "./caddyConfigOptionsSchema.js"
 import { caddyDocsTemplate } from "./caddyDocsTemplate.js"
+import { caddyPagesRewrittenVar } from "./caddyPagesRewrittenVar.js"
 import { caddyPagesRoutes } from "./caddyPagesRoutes.js"
 import { caddyProxyStreamCloseDelay } from "./caddyProxyStreamCloseDelay.js"
 
@@ -196,11 +197,35 @@ function docsRoutes(docsRoot: string): Record<string, unknown>[] {
 // `not` matcher instead. Both matchers sit in one object: Caddy ANDs keys of
 // one matcher set, but ORs separate entries of the `match` array. Caddy cleans
 // the path before matching, so traversal such as /.well-known/../.git is caught.
-function dotfileDenyRoute(): Record<string, unknown> {
+// Static rows answer it with `Cache-Control: no-store` like every other static 404.
+function dotfileDenyRoute(noStore = false): Record<string, unknown> {
   return {
     match: [{ not: [{ path: ["/.well-known", "/.well-known/*"] }], path_regexp: { pattern: "(^|/)\\." } }],
-    handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
+    handle: [
+      noStore
+        ? staticNotFoundResponse("Not found")
+        : { handler: "static_response", body: "Not found", status_code: 404 },
+    ],
   }
+}
+
+// Pages sends 404s uncacheable: every 404 of a static row carries `Cache-Control: no-store` and
+// never `_headers` values (those run only on routes that serve an existing file).
+const staticNotFoundCacheControl = "no-store"
+
+function staticNotFoundResponse(body?: string): Record<string, unknown> {
+  return {
+    handler: "static_response",
+    status_code: 404,
+    headers: { "Cache-Control": [staticNotFoundCacheControl] },
+    ...(body === undefined ? {} : { body }),
+  }
+}
+
+// Immediate (not deferred): set on the header map before file_server writes the 404.html body,
+// so the require-guarded no-cache default further out leaves it alone.
+function staticNotFoundHeaders(): Record<string, unknown> {
+  return { handler: "headers", response: { set: { "Cache-Control": [staticNotFoundCacheControl] } } }
 }
 
 function proxyHandler(caddy: ProjectCaddy): Record<string, unknown> {
@@ -366,6 +391,40 @@ function staticTrailingSlashRoutes(caddy: ProjectCaddy): Record<string, unknown>
   ]
 }
 
+// Pages `.html` canonicalization (only when the requested file exists, query kept):
+// - `/index.html` → `/`, `/foo/index.html` → `/foo/`;
+// - `/foo.html` → `/foo`.
+// The targets are served by the clean-URL lookup (`foo.html`, `foo/index.html`) and the
+// trailing-slash rules never redirect them back, because the file is known to exist.
+// Skipped after a `_redirects` 200 rewrite: its internal target (often `/index.html`) is served.
+// The captures exclude empty segments, so `//host/index.html` can never yield a protocol-relative Location.
+const staticHtmlIndexPattern = "^((?:/[^/]+)*)/index\\.html$"
+const staticHtmlFilePattern = "^(/(?:[^/]+/)*[^/]+)\\.html$"
+
+function staticHtmlCanonicalRoutes(caddy: ProjectCaddy): Record<string, unknown>[] {
+  const path = "{http.request.uri.path}"
+  const notRewritten = { vars: { [caddyPagesRewrittenVar]: ["1"] } }
+  const exists = { file: { root: caddy.path, try_files: [path] } }
+  return [
+    {
+      match: [
+        { not: [notRewritten], path_regexp: { name: "pages_index", pattern: staticHtmlIndexPattern }, ...exists },
+      ],
+      handle: [staticPermanentRedirect("{http.regexp.pages_index.1}/")],
+    },
+    {
+      match: [
+        {
+          not: [notRewritten, { path_regexp: { pattern: "/index\\.html$" } }],
+          path_regexp: { name: "pages_html", pattern: staticHtmlFilePattern },
+          ...exists,
+        },
+      ],
+      handle: [staticPermanentRedirect("{http.regexp.pages_html.1}")],
+    },
+  ]
+}
+
 // SPA fallback skips requests that look like static assets (a missing chunk, image or data
 // file must stay a 404); any other path, also one with a dot such as `/views/Report v1.2`,
 // gets index.html like Pages' SPA mode.
@@ -381,6 +440,7 @@ function staticRoute(
   const headers = pagesHeaders === undefined ? [] : [pagesHeaders]
   const path = "{http.request.uri.path}"
   const routes: Record<string, unknown>[] = [
+    ...staticHtmlCanonicalRoutes(caddy),
     ...(assets ? [] : staticTrailingSlashRoutes(caddy)),
     {
       match: [
@@ -404,10 +464,19 @@ function staticRoute(
     match: [{ file: { root: caddy.path, try_files: ["/404.html"] } }],
     handle: [
       { handler: "rewrite", uri: "/404.html" },
+      staticNotFoundHeaders(),
       { handler: "file_server", status_code: 404 },
     ],
   })
-  routes.push({ handle: [staticFileServer(caddy)] })
+  // No 404.html: a plain 404 with no-store. A file_server error 404 would bypass response headers,
+  // so only directory listings (browse) still reach file_server.
+  if (caddy.browse) {
+    routes.push({
+      match: [{ file: { root: caddy.path, try_files: [`${path}/`] } }],
+      handle: [staticFileServer(caddy)],
+    })
+  }
+  routes.push({ handle: [staticNotFoundResponse()] })
   return {
     ...(assets ? { match: [{ path: [webAssetsCachePath] }] } : {}),
     handle: [
@@ -506,12 +575,12 @@ function projectRoute(
   if (caddy.kind === "static") {
     inner.push({
       match: [{ path: ["/_headers", "/_redirects", "/_routes.json", "/_worker.js"] }],
-      handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
+      handle: [staticNotFoundResponse("Not found")],
     })
   }
   if (docsRoot !== "") inner.push(...docsRoutes(docsRoot))
 
-  if (caddy.kind === "static" || caddy.denyDotfiles === true) inner.push(dotfileDenyRoute())
+  if (caddy.kind === "static" || caddy.denyDotfiles === true) inner.push(dotfileDenyRoute(caddy.kind === "static"))
 
   if (caddy.staticAllow && caddy.staticAllow.length > 0 && caddy.kind === "static") {
     inner.push({
