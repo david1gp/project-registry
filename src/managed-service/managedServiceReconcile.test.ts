@@ -51,7 +51,12 @@ describe("managedServiceReconcile", () => {
     expect(systemctlCalls(calls)).toEqual(["systemctl daemon-reload", "systemctl enable --now archive-web.timer"])
     expect(filesystem.files.get(archiveUnit)).toContain("Type=oneshot")
     calls.length = 0
+    const normalized: string[] = []
+    filesystem.normalizeUnitMode = async (path) => {
+      normalized.push(path)
+    }
     await run([scheduled("daily")])
+    expect(normalized).toEqual([archiveUnit, `${unitDirectory}/archive-web.timer`])
     expect(calls).toEqual([])
     await run([scheduled("hourly")])
     expect(systemctlCalls(calls)).toEqual([

@@ -86,6 +86,7 @@ export function managedServiceFilesystemFake(initial: Record<string, string> = {
       fake.writes.push(path)
       files.set(path, content)
     },
+    async normalizeUnitMode() {},
     async remove(path) {
       fake.removals.push(path)
       files.delete(path)
