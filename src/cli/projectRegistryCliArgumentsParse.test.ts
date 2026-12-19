@@ -97,6 +97,8 @@ describe("projectRegistryCliArgumentsParse", () => {
       { kind: "project-service-delete", name: "site", service: "api" },
     ],
     [["project", "fix-acl", "site"], { kind: "project-fix-acl", name: "site" }],
+    [["project", "reload", "site"], { kind: "project-reload", name: "site" }],
+    [["project", "reload", "site", "--owner", "shared"], { kind: "project-reload", name: "site", owner: "shared" }],
     [["perms"], { kind: "perms" }],
     [["perms", "--apply"], { kind: "perms", apply: true }],
     [["perms", "--all"], { kind: "perms", all: true }],

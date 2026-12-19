@@ -652,6 +652,68 @@ describe("caddyApplication", () => {
     applicationR.data.stop()
   })
 
+  test("reads static roots' Pages rules on every trigger and reloads only when they changed", async () => {
+    const root = caddyConfigGenerateFixtures.static.caddy.path
+    let redirectTarget = "/new"
+    const readRoots: string[][] = []
+    let loads = 0
+    let lastLoaded = ""
+    const applicationR = caddyApplicationCreate({
+      repository: {
+        read: async () =>
+          createResult(
+            snapshotProjects("revision-pages", [caddyConfigGenerateFixtures.static, caddyConfigGenerateFixtures.proxy]),
+          ),
+      },
+      timer: timerFake().timer,
+      processRunner: async () => createResult({ exitCode: 0, stdout: "", stderr: "" }),
+      fetch: async (_input: string, init: RequestInit) => {
+        if (init.method === "GET") return Response.json(null)
+        loads += 1
+        lastLoaded = String(init.body)
+        return new Response("", { status: 200 })
+      },
+      pagesRulesRead: async (roots: readonly string[]) => {
+        readRoots.push([...roots])
+        return new Map([
+          [root, { redirects: [{ from: "/old", to: redirectTarget, status: 301 as const }], headers: [] }],
+        ])
+      },
+    })
+    expect(applicationR.success).toBe(true)
+    if (!applicationR.success) return
+
+    expect((await applicationR.data.start()).success).toBe(true)
+    expect(readRoots).toEqual([[root]])
+    expect(loads).toBe(1)
+    expect(lastLoaded).toContain('"Location":["/new{http.vars.pages_query}"]')
+
+    const unchanged = await applicationR.data.projectChange()
+    expect(unchanged).toMatchObject({ success: true, data: { changed: false, applied: true } })
+    expect(loads).toBe(1)
+
+    redirectTarget = "/newer"
+    const changed = await applicationR.data.projectChange()
+    expect(changed).toMatchObject({ success: true, data: { changed: true, applied: true } })
+    expect(loads).toBe(2)
+    expect(lastLoaded).toContain('"Location":["/newer{http.vars.pages_query}"]')
+    expect(readRoots).toHaveLength(3)
+    applicationR.data.stop()
+  })
+
+  test("rejects a non-function pagesRulesRead", () => {
+    expect(
+      caddyApplicationCreate({
+        repository: { read: async () => createResult(snapshot("revision")) },
+        pagesRulesRead: "no",
+      } as never),
+    ).toEqual({
+      success: false,
+      op: "caddyApplicationCreate",
+      errorMessage: "pagesRulesRead must be a function",
+    })
+  })
+
   test("applies every canonical service route without projecting to the legacy project shape", async () => {
     const project: Project = {
       schemaVersion: 2,

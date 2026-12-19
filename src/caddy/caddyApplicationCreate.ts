@@ -14,6 +14,7 @@ import type { CaddyApplicationResult } from "./CaddyApplicationResult.js"
 import type { CaddyApplicationStatus } from "./CaddyApplicationStatus.js"
 import type { CaddyApplicationTarget } from "./CaddyApplicationTarget.js"
 import type { CaddyConfig } from "./CaddyConfig.js"
+import type { CaddyPagesRules } from "./CaddyPagesRules.js"
 import type { CaddyTimer } from "./CaddyTimer.js"
 import { caddyAdminConfigRead } from "./caddyAdminConfigRead.js"
 import { caddyAdminLoad } from "./caddyAdminLoad.js"
@@ -125,6 +126,7 @@ function caddyApplicationOptionsValues(
     "loadTimeoutMs",
     "initializeFromGeneratedConfig",
     "retentionReconcile",
+    "pagesRulesRead",
   ]
   for (const key of Reflect.ownKeys(options)) {
     if (typeof key !== "string" || !names.includes(key)) throw new Error("invalid options")
@@ -343,6 +345,9 @@ function caddyApplicationOptionsValidate(options: unknown): Result<CaddyApplicat
   if (values.retentionReconcile !== undefined && !caddyApplicationCallable(values.retentionReconcile)) {
     return createResultError(op, "retentionReconcile must be a function")
   }
+  if (values.pagesRulesRead !== undefined && !caddyApplicationCallable(values.pagesRulesRead)) {
+    return createResultError(op, "pagesRulesRead must be a function")
+  }
 
   let targets: CaddyApplicationOptions["targets"]
   if (values.targets !== undefined) {
@@ -397,6 +402,7 @@ function caddyApplicationOptionsValidate(options: unknown): Result<CaddyApplicat
     initializeFromGeneratedConfig:
       values.initializeFromGeneratedConfig as CaddyApplicationOptions["initializeFromGeneratedConfig"],
     retentionReconcile: values.retentionReconcile as CaddyApplicationOptions["retentionReconcile"],
+    pagesRulesRead: values.pagesRulesRead as CaddyApplicationOptions["pagesRulesRead"],
   })
 }
 
@@ -573,6 +579,24 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
       }
     }
 
+    // Static roots' Pages control files are read on every generation, so a
+    // deploy that swaps the root is picked up by the next periodic run or by
+    // an explicit project reload. A read failure only drops the rules.
+    let pagesRules: ReadonlyMap<string, CaddyPagesRules> = new Map()
+    if (applicationOptions.pagesRulesRead !== undefined) {
+      const roots = snapshot.projects.flatMap((project) =>
+        projectLocalCaddyEntries(project)
+          .filter(({ caddy }) => !caddy.disabled && caddy.kind === "static" && caddy.path !== "")
+          .map(({ caddy }) => caddy.path),
+      )
+      try {
+        pagesRules = await applicationOptions.pagesRulesRead(roots)
+      } catch {
+        pagesRules = new Map()
+      }
+      if (stopped) return stoppedResult()
+    }
+
     const candidates: Array<{
       target: (typeof targets)[number]
       config: CaddyConfig
@@ -601,10 +625,14 @@ export function caddyApplicationCreate(options: unknown): Result<CaddyApplicatio
         }
         accessLogRoots.add(accessLogRoot)
       }
-      let generatedR = caddyConfigGenerate(snapshot.projects, {
-        ...configOptionsR.output,
-        networkVisibility: target.visibility,
-      })
+      let generatedR = caddyConfigGenerate(
+        snapshot.projects,
+        {
+          ...configOptionsR.output,
+          networkVisibility: target.visibility,
+        },
+        pagesRules,
+      )
       if (!generatedR.success) return statusError(generatedR.errorMessage, snapshot, sequence)
       if (target.options.configReconcile !== undefined) {
         generatedR = await target.options.configReconcile(generatedR.data, snapshot.projects)

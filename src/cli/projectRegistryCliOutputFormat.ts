@@ -110,6 +110,12 @@ const regenerateSchema = a.looseObject({
   applied: a.boolean(),
   attempts: a.pipe(a.number(), a.integer(), a.minValue(0)),
 })
+const projectReloadSchema = a.looseObject({
+  revision: a.string(),
+  changed: a.boolean(),
+  applied: a.boolean(),
+  roots: a.array(a.string()),
+})
 const accessLogRecordSchema = a.record(a.string(), a.unknown())
 const accessLogPageSchema = a.object({
   records: a.array(accessLogRecordSchema),
@@ -407,6 +413,11 @@ export function projectRegistryCliOutputFormat(
     if (!parsedR.success) return parsedR
     parsedData = parsedR.data
   }
+  if (command.kind === "project-reload") {
+    const parsedR = dataParse(projectReloadSchema, data, "project reload")
+    if (!parsedR.success) return parsedR
+    parsedData = parsedR.data
+  }
   if (command.kind === "project-fix-acl") {
     const parsedR = dataParse(projectAclRepairSchema, data, "project ACL repair")
     if (!parsedR.success) return parsedR
@@ -579,6 +590,11 @@ export function projectRegistryCliOutputFormat(
     if (page.partial) lines.push("Partial: yes")
     if (page.malformedLines > 0) lines.push(`Malformed lines: ${page.malformedLines}`)
     return createResult(`${lines.join("\n")}\n`)
+  }
+  if (command.kind === "project-reload") {
+    const reload = parsedData as a.InferOutput<typeof projectReloadSchema>
+    const state = !reload.applied ? "not applied" : reload.changed ? "Caddy reloaded" : "Caddy config unchanged"
+    return createResult(`reloaded ${reload.roots.join(", ")}: ${state}\n`)
   }
   if (command.kind === "project-fix-acl") {
     const repair = parsedData as a.InferOutput<typeof projectAclRepairSchema>

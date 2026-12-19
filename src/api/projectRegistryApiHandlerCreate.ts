@@ -132,6 +132,7 @@ type ApiRoute =
   | { kind: "access-logs"; legacy: false; owner: string; name: string }
   | { kind: "route-check"; legacy: false; owner?: string; name: string }
   | { kind: "fix-acl"; legacy: false; owner: string; name: string }
+  | { kind: "project-reload"; legacy: false; owner: string; name: string }
   | { kind: "self-access-logs"; legacy: false; name: string }
   | { kind: "history"; legacy: boolean; owner?: string; name?: string }
   | { kind: "config"; legacy: boolean }
@@ -417,6 +418,14 @@ function routeParse(path: string, method: string): ApiRoute | undefined {
     return { kind: "fix-acl", legacy: false, owner, name }
   }
 
+  const versionedReload = path.match(/^\/api\/v1\/users\/([^/]+)\/projects\/([^/]+)\/reload$/)
+  if (versionedReload !== null) {
+    const owner = segmentDecode(versionedReload[1]!, ownerPattern)
+    const name = segmentDecode(versionedReload[2]!, projectNamePattern)
+    if (owner === undefined || name === undefined) return undefined
+    return { kind: "project-reload", legacy: false, owner, name }
+  }
+
   const selfAccessLogs = path.match(/^\/api\/v1\/projects\/([^/]+)\/access-logs$/)
   if (selfAccessLogs !== null) {
     const name = segmentDecode(selfAccessLogs[1]!, projectNamePattern)
@@ -511,6 +520,7 @@ function routeRequiresProjectAccess(route: ApiRoute): boolean {
     route.kind === "access-logs" ||
     route.kind === "route-check" ||
     route.kind === "fix-acl" ||
+    route.kind === "project-reload" ||
     route.kind === "self-access-logs" ||
     route.kind === "history" ||
     route.kind === "config" ||
@@ -631,6 +641,7 @@ function routeMethods(route: ApiRoute): readonly string[] {
   if (route.kind === "project-pages-domain") return ["DELETE"]
   if (route.kind === "project-pages-domain-adopt") return ["POST"]
   if (route.kind === "fix-acl") return ["POST"]
+  if (route.kind === "project-reload") return ["POST"]
   if (route.kind === "projects") return route.legacy ? ["GET"] : ["GET", "POST"]
   if (route.kind === "organization" || route.kind === "project-move") return ["POST"]
   if (route.kind === "docs") return ["GET"]
@@ -1985,6 +1996,51 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
       )
       if (!logsR.success) return accessLogErrorResponse(logsR)
       return successResponse(logsR.data)
+    }
+
+    if (route.kind === "project-reload") {
+      // Re-reads the static roots' `_redirects`/`_headers` and reapplies Caddy when the
+      // generated config changed (no forced reload). Same write check as fix-acl.
+      const actorR = await resolvedAccess.actorResolve()
+      if (!actorR.success) return resultErrorResponse(actorR, false, "projects")
+      const writeR = await projectOwnerAuthorize(resolvedAccess, actorR.data, owner)
+      if (!writeR.success) return resultErrorResponse(writeR, false, "projects")
+      const projectR = await projectGetUseCase(useCaseOptions, { owner, name: route.name })
+      if (!projectR.success) return resultErrorResponse(projectR, false, "projects")
+      const roots = [
+        ...new Set(
+          projectLocalCaddyEntries(projectR.data.project)
+            .filter(({ caddy }) => !caddy.disabled && caddy.kind === "static")
+            .map(({ caddy }) => caddy.path),
+        ),
+      ]
+      if (roots.length === 0) {
+        return errorResponse(
+          {
+            code: "projects.no-static-services",
+            message: "This project has no static Caddy services to reload.",
+            op: "projectRegistryApiReload",
+            status: 409,
+          },
+          false,
+        )
+      }
+      const applicationR = await options.caddyApplication.projectChange()
+      if (!applicationR.success) return resultErrorResponse(applicationR, false, "caddy")
+      if (!applicationR.data.applied) {
+        // A deploy script must notice that the new rules are not live (e.g. route-drop guard, invalid config).
+        return errorResponse(
+          {
+            code: "caddy.unavailable",
+            message: "Caddy configuration was not applied; see project-registry status.",
+            op: "projectRegistryApiReload",
+            status: 503,
+            retryable: true,
+          },
+          false,
+        )
+      }
+      return successResponse({ ...applicationR.data, roots })
     }
 
     if (route.kind === "fix-acl") {

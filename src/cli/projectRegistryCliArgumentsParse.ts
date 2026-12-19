@@ -890,6 +890,19 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
     return createResult({ command: { kind: "project-fix-acl", name: value }, json, socket })
   }
   if (
+    subject === "project" &&
+    action === "reload" &&
+    value !== undefined &&
+    extra.length === 0 &&
+    limit === undefined &&
+    before === undefined &&
+    !hasMutationOptions &&
+    !hasHttp
+  ) {
+    if (!projectNamePattern.test(value)) return projectNameError(op)
+    return createResult({ command: { kind: "project-reload", name: value, owner }, json, socket })
+  }
+  if (
     subject === "perms" &&
     value === undefined &&
     extra.length === 0 &&

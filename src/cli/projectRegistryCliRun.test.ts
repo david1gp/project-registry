@@ -609,6 +609,34 @@ describe("projectRegistryCliRun", () => {
     )
   })
 
+  test("reloads a project's static roots for the selected owner", async () => {
+    const requests: Array<{ path: string; method: string }> = []
+    const stdout: string[] = []
+    const exitCode = await projectRegistryCliRun(["project", "reload", "site", "--owner", "shared"], {
+      environment: { USER: "david" },
+      requestFetch: async (input, init) => {
+        requests.push({ path: new URL(String(input)).pathname, method: init?.method ?? "GET" })
+        return Response.json({
+          success: true,
+          data: { revision: "r1", changed: true, applied: true, attempts: 1, roots: ["/projects/site/.preview/dist"] },
+        })
+      },
+      stdout: (text) => stdout.push(text),
+    })
+    expect(exitCode).toBe(0)
+    expect(requests).toEqual([{ path: "/api/v1/users/shared/projects/site/reload", method: "POST" }])
+    expect(stdout.join("")).toBe("reloaded /projects/site/.preview/dist: Caddy reloaded\n")
+
+    const unchanged: string[] = []
+    await projectRegistryCliRun(["project", "reload", "site"], {
+      environment: { USER: "david" },
+      requestFetch: async () =>
+        Response.json({ success: true, data: { revision: "r1", changed: false, applied: true, roots: ["/a"] } }),
+      stdout: (text) => unchanged.push(text),
+    })
+    expect(unchanged.join("")).toBe("reloaded /a: Caddy config unchanged\n")
+  })
+
   test("preserves actionable ACL API errors", async () => {
     const stderr: string[] = []
     const exitCode = await projectRegistryCliRun(["project", "fix-acl", "site"], {

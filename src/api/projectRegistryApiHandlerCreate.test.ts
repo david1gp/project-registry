@@ -375,6 +375,71 @@ afterEach(() => {
   }
 })
 
+describe("project reload API", () => {
+  const path = "/api/v1/users/david/projects/david-app/reload"
+
+  test("authorizes like fix-acl, then reapplies Caddy for the project's static roots", async () => {
+    const application = caddyApplicationCreate()
+    const handler = projectRegistryApiHandlerCreate({ repository: repositoryCreate(), caddyApplication: application })
+    const anonymous = await requestJson(handler, path, { transport: "http" }, "POST")
+    const otherOwner = await requestJson(handler, path, { transport: "unix", username: "leo" }, "POST")
+    const missing = await requestJson(
+      handler,
+      "/api/v1/users/david/projects/missing/reload",
+      { transport: "unix", username: "david" },
+      "POST",
+    )
+    const wrongMethod = await requestJson(handler, path, { transport: "unix", username: "david" })
+    expect(anonymous.response.status).toBe(401)
+    expect(otherOwner.response.status).toBe(403)
+    expect(missing.response.status).toBe(404)
+    expect(wrongMethod.response.status).toBe(405)
+    expect(wrongMethod.response.headers.get("allow")).toBe("POST")
+    expect(application.projectChanges).toBe(0)
+
+    const reloaded = await requestJson(handler, path, { transport: "unix", username: "david" }, "POST")
+    expect(reloaded.response.status).toBe(200)
+    expect(reloaded.body).toMatchObject({
+      success: true,
+      data: { changed: true, applied: true, roots: ["/home/david/projects/app"] },
+    })
+    expect(application.projectChanges).toBe(1)
+  })
+
+  test("rejects projects without static services and reports an unapplied reload", async () => {
+    const repository = repositoryCreate()
+    const projectR = projectMigrate({
+      schemaVersion: 2,
+      owner: "david",
+      name: "proxy-only",
+      services: [{ id: "web", caddy: { kind: "proxy", port: 4104, domains: ["proxy.example"] } }],
+    })
+    expect(projectR.success).toBe(true)
+    if (!projectR.success) return
+    repository.projects.push(projectR.data)
+    const application = caddyApplicationCreate()
+    application.projectChange = async () => {
+      application.projectChanges += 1
+      return createResult({ revision: "r", changed: false, applied: false, attempts: 1 })
+    }
+    const handler = projectRegistryApiHandlerCreate({ repository, caddyApplication: application })
+    const proxyOnly = await requestJson(
+      handler,
+      "/api/v1/users/david/projects/proxy-only/reload",
+      { transport: "unix", username: "david" },
+      "POST",
+    )
+    expect(proxyOnly.response.status).toBe(409)
+    expect(proxyOnly.body).toMatchObject({ error: { code: "projects.no-static-services" } })
+    expect(application.projectChanges).toBe(0)
+
+    const unapplied = await requestJson(handler, path, { transport: "unix", username: "david" }, "POST")
+    expect(unapplied.response.status).toBe(503)
+    expect(unapplied.body).toMatchObject({ error: { code: "caddy.unavailable", retryable: true } })
+    expect(application.projectChanges).toBe(1)
+  })
+})
+
 describe("project static ACL repair API", () => {
   const path = "/api/v1/users/david/projects/david-app/fix-acl"
   const root = "/home/david/projects/app"
