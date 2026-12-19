@@ -1,11 +1,12 @@
 import type { CaddyPagesHeaderRule, CaddyPagesRedirect, CaddyPagesRules } from "./CaddyPagesRules.js"
 import { caddyPagesPatternCompile } from "./caddyPagesPatternCompile.js"
+import { caddyPagesRewrittenVar } from "./caddyPagesRewrittenVar.js"
 
 // Var set by a 200 rewrite: later `_redirects` rules must not match the
 // rewritten path (Pages evaluates the list once, first match wins). A Caddy
 // `terminal` route cannot be used: inside a subroute it ends the whole
 // handler chain, so the rewritten request would never reach file_server.
-const rewrittenVar = "pages_rewritten"
+const rewrittenVar = caddyPagesRewrittenVar
 // "?<query>" when the request has a query string, else unset (empty).
 const queryVar = "pages_query"
 

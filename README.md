@@ -207,6 +207,11 @@ answers 308 `/foo/` when only `foo/index.html` exists (query kept), and with `sp
 `index.html` except `/assets/*` and asset-looking extensions (`.js`, `.css`, `.map`, images, fonts, `.json`, `.txt`,
 `.xml`, media, `.pdf`), which stay 404.
 
+Requests for an existing `.html` file get Pages' canonical 308 (query kept): `/index.html` → `/`,
+`/foo/index.html` → `/foo/`, `/foo.html` → `/foo`. A missing `.html` path is a plain 404, and the internal target of a
+`_redirects` 200 rewrite is served, not redirected. Every 404 of a static row (404.html body, plain 404, denied control
+files and dotfiles) sends `Cache-Control: no-store` and never `_headers` values.
+
 ## Managed Cloudflare Pages domains
 
 A project can own explicit Cloudflare Pages custom-domain DNS records (`CNAME <hostname>` → `<pages-project>.pages.dev`, proxied).

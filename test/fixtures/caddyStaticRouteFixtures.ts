@@ -49,6 +49,18 @@ function fileServer(options: StaticRouteOptions): Record<string, unknown> {
   return options.browse === undefined ? { handler: "file_server" } : { handler: "file_server", browse: options.browse }
 }
 
+// Every static 404 is uncacheable (Pages parity) and never carries `_headers` values.
+function notFound(body?: string): Record<string, unknown> {
+  return {
+    handler: "static_response",
+    status_code: 404,
+    headers: { "Cache-Control": ["no-store"] },
+    ...(body === undefined ? {} : { body }),
+  }
+}
+
+const notFoundHeaders = { handler: "headers", response: { set: { "Cache-Control": ["no-store"] } } }
+
 function permanentRedirect(location: string): Record<string, unknown> {
   return {
     handler: "subroute",
@@ -103,11 +115,40 @@ function trailingSlashRoutes(root: string): Record<string, unknown>[] {
   ]
 }
 
+// Pages `.html` canonicalization: `/index.html` → `/`, `/foo/index.html` → `/foo/`, `/foo.html` → `/foo`,
+// only for existing files and never after a `_redirects` 200 rewrite.
+function htmlCanonicalRoutes(root: string): Record<string, unknown>[] {
+  const notRewritten = { vars: { pages_rewritten: ["1"] } }
+  return [
+    {
+      match: [
+        {
+          not: [notRewritten],
+          path_regexp: { name: "pages_index", pattern: "^((?:/[^/]+)*)/index\\.html$" },
+          file: { root, try_files: [uriPath] },
+        },
+      ],
+      handle: [permanentRedirect("{http.regexp.pages_index.1}/")],
+    },
+    {
+      match: [
+        {
+          not: [notRewritten, { path_regexp: { pattern: "/index\\.html$" } }],
+          path_regexp: { name: "pages_html", pattern: "^(/(?:[^/]+/)*[^/]+)\\.html$" },
+          file: { root, try_files: [uriPath] },
+        },
+      ],
+      handle: [permanentRedirect("{http.regexp.pages_html.1}")],
+    },
+  ]
+}
+
 const spaAssetPattern =
   "(?i)\\.(?:js|mjs|cjs|css|map|json|txt|xml|webmanifest|wasm|png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|woff2?|ttf|otf|eot|mp4|webm|mp3|wav|ogg|pdf)$"
 
 function fileRoutes(root: string, assets: boolean, options: StaticRouteOptions): Record<string, unknown>[] {
   const routes: Record<string, unknown>[] = [
+    ...htmlCanonicalRoutes(root),
     ...(assets ? [] : trailingSlashRoutes(root)),
     {
       match: [
@@ -132,16 +173,25 @@ function fileRoutes(root: string, assets: boolean, options: StaticRouteOptions):
   }
   routes.push({
     match: [{ file: { root, try_files: ["/404.html"] } }],
-    handle: [
-      { handler: "rewrite", uri: "/404.html" },
-      { handler: "file_server", status_code: 404 },
-    ],
+    handle: [{ handler: "rewrite", uri: "/404.html" }, notFoundHeaders, { handler: "file_server", status_code: 404 }],
   })
-  routes.push({ handle: [fileServer(options)] })
+  if (options.browse !== undefined) {
+    routes.push({ match: [{ file: { root, try_files: [`${uriPath}/`] } }], handle: [fileServer(options)] })
+  }
+  routes.push({ handle: [notFound()] })
   return routes
 }
 
 export const caddyStaticRouteFixtures = {
+  notFound,
+  controlFileDenial: {
+    match: [{ path: ["/_headers", "/_redirects", "/_routes.json", "/_worker.js"] }],
+    handle: [notFound("Not found")],
+  },
+  dotfileDenial: {
+    match: [{ not: [{ path: ["/.well-known", "/.well-known/*"] }], path_regexp: { pattern: "(^|/)\\." } }],
+    handle: [notFound("Not found")],
+  },
   encodeHandler,
   revalidateHandler,
   assetsCacheHandler,
