@@ -256,7 +256,7 @@ describe("project-registryd production staging", () => {
     expect(service).not.toContain("CLOUDFLARE_API_TOKEN")
     expect(service).toContain("UMask=0077")
     expect(service).toContain(
-      "ExecStart=/usr/local/bin/project-registry-bun /home/caddy/project-registry/dist/daemon.js",
+      "ExecStart=/usr/local/bin/bun-aot-run --name project-registryd --out-dir /var/lib/project-registry/aot -- /home/caddy/project-registry/dist/daemon.js",
     )
     expect(service).not.toContain("/usr/bin/env bun")
     expect(service).not.toContain("/home/caddy/.bun/bin")
