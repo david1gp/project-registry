@@ -173,6 +173,34 @@ project owner and derives filesystem roots from its canonical static services; t
 Use `--json` for the structured per-root results. API errors (including projects without static services and individual
 ACL failures) are returned with their actionable message and optional hint.
 
+## Static Pages rules (`_redirects`, `_headers`)
+
+`kind: static` services honour Cloudflare Pages' `_redirects` and `_headers` files in their root. The daemon reads
+them (as root, never following a symlinked file, max 2 MiB) whenever it generates the Caddy config and emits routes in
+this order: Pages control-file and dotfile deny → `/__preview/health` → redirects → headers → static files.
+
+- `_redirects`: `from to [status]` per line, `#` comments. Status 301/302/303/307/308 (default 302) redirects; the
+  request query is kept unless `to` has its own `?`/`#`. Status 200 rewrites to a site path (no proxying). `*` is a
+  splat (`:splat` in `to`, at most one), `:name` matches one path segment. First match wins; at most 2000 static and
+  100 dynamic rules, 1000 characters per rule.
+- `_headers`: an unindented path pattern (same syntax), then indented `Name: value` lines (added; several matching
+  rules all apply, in file order) and `! Name` lines (removed). Rules match the requested path (also after a 200
+  rewrite) and apply to every response served from the root except redirects. At most 100 rules.
+  `_headers` values win over the default `Cache-Control` handling.
+- Unsupported or invalid lines (other statuses, absolute-URL patterns, query matching, `{`/`}`/`\` in patterns, …) are
+  skipped and logged in the daemon journal with file, line and reason; braces in targets/values are escaped, never
+  expanded as Caddy placeholders.
+
+Freshness: the files are re-read on every generation, including the periodic one (60 s by default), and Caddy is
+reloaded only when the generated config changed. Deploy scripts apply new rules immediately with:
+
+```bash
+project-registry project reload <name> [--owner shared]
+```
+
+It requires project write access, fails with 409 for projects without static services and with 503 when Caddy did
+not apply the config.
+
 ## Managed Cloudflare Pages domains
 
 A project can own explicit Cloudflare Pages custom-domain DNS records (`CNAME <hostname>` → `<pages-project>.pages.dev`, proxied).

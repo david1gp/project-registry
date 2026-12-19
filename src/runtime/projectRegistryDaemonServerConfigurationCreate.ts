@@ -11,7 +11,8 @@ export function projectRegistryDaemonServerConfigurationCreate(
       // Managed-service log follows stream indefinitely and restarts can
       // outlast the idle timeout; both are bounded by the client instead.
       if (
-        (request.method === "POST" && /^\/api\/v1\/users\/[^/]+\/projects\/[^/]+\/fix-acl$/.test(pathname)) ||
+        (request.method === "POST" &&
+          /^\/api\/v1\/users\/[^/]+\/projects\/[^/]+\/(?:fix-acl|reload)$/.test(pathname)) ||
         /^\/api\/v1\/services\/[^/]+\/(?:logs|start|stop|restart|enable|disable)$/.test(pathname)
       ) {
         server.timeout(request, 0)
