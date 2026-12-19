@@ -194,8 +194,10 @@ export async function managedServiceReconcile(
         }
         timerContent = timerR.data
       }
-      if (current === renderR.data) summary.unchanged.push(entry.unit)
-      else {
+      if (current === renderR.data) {
+        await filesystem.normalizeUnitMode(path)
+        summary.unchanged.push(entry.unit)
+      } else {
         // These systemd stop properties take effect after daemon-reload; avoid
         // disrupting a running service solely to apply them.
         const withoutStopSettings = (value: string) => value.replace(/^(?:KillSignal|TimeoutStopSec)=.*\n/gm, "")
@@ -212,6 +214,8 @@ export async function managedServiceReconcile(
         await filesystem.writeAtomic(timerPath, timerContent)
         summary.written.push(timerUnit)
         changed.add(timerUnit)
+      } else {
+        await filesystem.normalizeUnitMode(timerPath)
       }
     } catch (error) {
       summary.failures.push(`${entry.unit}: ${failureMessage(error)}`)

@@ -1,4 +1,17 @@
-import { appendFile, copyFile, open, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises"
+import { constants } from "node:fs"
+import {
+  appendFile,
+  chmod,
+  copyFile,
+  open,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises"
 import { basename, dirname, join } from "node:path"
 import type { ManagedServiceFilesystem } from "./ManagedServiceFilesystem.js"
 
@@ -36,7 +49,18 @@ export function managedServiceFilesystemDefault(): ManagedServiceFilesystem {
       // mid-write leaves no half unit systemd would load.
       const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.tmp`)
       await writeFile(temporary, content, { mode: 0o644 })
+      await chmod(temporary, 0o644)
       await rename(temporary, path)
+    },
+    async normalizeUnitMode(path) {
+      const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW)
+      try {
+        const info = await file.stat()
+        if (!info.isFile()) throw new Error("managed unit is not a regular file")
+        if ((info.mode & 0o7777) !== 0o644) await file.chmod(0o644)
+      } finally {
+        await file.close()
+      }
     },
     async copyStamp(source, destination) {
       let timestamps: Awaited<ReturnType<typeof stat>>
