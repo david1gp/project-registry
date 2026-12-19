@@ -17,7 +17,7 @@ Commands:
   delete --port <port>
   project history <name> [--owner <owner>] [--limit <n>]
   project access-logs <name> [--owner <owner>] [--limit <n>] [--before <cursor>]
-  project route-check <name> [--service <id>]
+  project route-check <name> [--owner <owner>] [--service <id>]
   history [--limit <n>]
   docs <path> [--http] [--owner <owner>]
   docs <name> <path> [--http]
@@ -50,6 +50,7 @@ Project create/edit options:
   --name <name>              Project name (defaults to the path folder name)
   --service <id>             Service of the project to create, edit or delete (create defaults to 'default');
                              sibling services keep their domains, port, and Caddy settings
+  --remove-service           Remove the managed service definition (edit requires --service); keep the service row
   --ownership <registry|external>
                               Service ownership; omitted edits preserve the selected service's ownership
   --no-dns                    Skip automatic Cloudflare DNS reconciliation for this create

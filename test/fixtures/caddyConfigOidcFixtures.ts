@@ -125,6 +125,10 @@ const internalStaticRoute = {
           handle: [{ handler: "headers", response: { set: { Routed: ["static"] } } }],
         },
         { handle: [oidcHandler] },
+        {
+          match: [{ path: ["/_headers", "/_redirects", "/_routes.json", "/_worker.js"] }],
+          handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
+        },
         dotfileDenyRoute,
         caddyStaticRouteFixtures.health,
         caddyStaticRouteFixtures.assets(demosRoot, { browse: {} }),
@@ -189,6 +193,10 @@ const pathStaticRoute = {
       routes: [
         {
           handle: [{ handler: "headers", response: { set: { Routed: ["static"] } } }],
+        },
+        {
+          match: [{ path: ["/_headers", "/_redirects", "/_routes.json", "/_worker.js"] }],
+          handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
         },
         dotfileDenyRoute,
         {

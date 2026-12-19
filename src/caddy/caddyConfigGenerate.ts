@@ -408,6 +408,12 @@ function projectRoute(route: CaddyProjectRoute, options: CaddyConfigOptions): Re
           ? `${caddy.path}/docs`
           : ""
       : ""
+  if (caddy.kind === "static") {
+    inner.push({
+      match: [{ path: ["/_headers", "/_redirects", "/_routes.json", "/_worker.js"] }],
+      handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
+    })
+  }
   if (docsRoot !== "") inner.push(...docsRoutes(docsRoot))
 
   if (caddy.kind === "static" || caddy.denyDotfiles === true) inner.push(dotfileDenyRoute())

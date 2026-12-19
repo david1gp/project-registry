@@ -94,7 +94,8 @@ function requestPath(invocation: ProjectRegistryCliInvocation): string {
   if (command.kind === "backend-version") return "/api/v1/version"
   if (command.kind === "route-check") {
     const query = command.service === undefined ? "" : `?${new URLSearchParams({ service: command.service })}`
-    return `/api/v1/projects/${encodeURIComponent(command.name)}/route-check${query}`
+    const prefix = command.owner === undefined ? "/api/v1" : `/api/v1/users/${encodeURIComponent(command.owner)}`
+    return `${prefix}/projects/${encodeURIComponent(command.name)}/route-check${query}`
   }
   return "/api/v1/caddy/status"
 }
