@@ -74,14 +74,20 @@ function headerRoute(rule: CaddyPagesHeaderRule, index: number): Record<string, 
 }
 
 /**
- * Caddy routes for a static root's `_redirects` and `_headers`, in that order:
- * one subroute with the redirects (3xx → static_response with Location,
- * 200 → rewrite that falls through to static file handling), then one
- * subroute with the header rules (all matching rules apply, in file order).
+ * Caddy JSON for a static root's `_redirects` and `_headers`:
+ * - `redirects`: route(s) placed after the health route: one subroute with the
+ *   redirects (3xx → static_response with Location, 200 → rewrite that falls
+ *   through to static file handling);
+ * - `headers`: a subroute handler inserted right before file_server on the
+ *   routes that serve an existing file (not the 404 page, not redirects); all
+ *   matching rules apply, in file order.
  */
-export function caddyPagesRoutes(rules: CaddyPagesRules | undefined): Record<string, unknown>[] {
-  if (rules === undefined) return []
-  const routes: Record<string, unknown>[] = []
+export function caddyPagesRoutes(rules: CaddyPagesRules | undefined): {
+  redirects: Record<string, unknown>[]
+  headers: Record<string, unknown> | undefined
+} {
+  if (rules === undefined) return { redirects: [], headers: undefined }
+  const redirects: Record<string, unknown>[] = []
   const redirectRoutes = rules.redirects
     .map(redirectRoute)
     .filter((route): route is Record<string, unknown> => route !== undefined)
@@ -91,13 +97,12 @@ export function caddyPagesRoutes(rules: CaddyPagesRules | undefined): Record<str
       handle: [{ handler: "vars", [queryVar]: "?{http.request.uri.query}" }],
     }
     const needsQuery = rules.redirects.some((redirect) => redirect.status !== 200)
-    routes.push({
+    redirects.push({
       handle: [{ handler: "subroute", routes: [...(needsQuery ? [queryRoute] : []), ...redirectRoutes] }],
     })
   }
   const headerRoutes = rules.headers
     .map(headerRoute)
     .filter((route): route is Record<string, unknown> => route !== undefined)
-  if (headerRoutes.length > 0) routes.push({ handle: [{ handler: "subroute", routes: headerRoutes }] })
-  return routes
+  return { redirects, headers: headerRoutes.length > 0 ? { handler: "subroute", routes: headerRoutes } : undefined }
 }

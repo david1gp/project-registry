@@ -1,7 +1,7 @@
 // Expected Caddy JSON for `kind: static` services (Pages parity): clean URLs,
 // 404.html with status 404, opt-in SPA fallback, health endpoint and caching.
 
-type StaticRouteOptions = { browse?: Record<string, unknown>; spa?: boolean }
+type StaticRouteOptions = { browse?: Record<string, unknown>; spa?: boolean; pagesHeaders?: Record<string, unknown> }
 
 const uriPath = "{http.request.uri.path}"
 
@@ -113,13 +113,21 @@ function fileRoutes(root: string, assets: boolean, options: StaticRouteOptions):
       match: [
         { file: { root, try_files: assets ? [uriPath] : [uriPath, `${uriPath}.html`, `${uriPath}/index.html`] } },
       ],
-      handle: [{ handler: "rewrite", uri: "{http.matchers.file.relative}" }, fileServer(options)],
+      handle: [
+        { handler: "rewrite", uri: "{http.matchers.file.relative}" },
+        ...(options.pagesHeaders === undefined ? [] : [options.pagesHeaders]),
+        fileServer(options),
+      ],
     },
   ]
   if (options.spa === true && !assets) {
     routes.push({
       match: [{ not: [{ path_regexp: { pattern: spaAssetPattern } }], file: { root, try_files: ["/index.html"] } }],
-      handle: [{ handler: "rewrite", uri: "/index.html" }, fileServer(options)],
+      handle: [
+        { handler: "rewrite", uri: "/index.html" },
+        ...(options.pagesHeaders === undefined ? [] : [options.pagesHeaders]),
+        fileServer(options),
+      ],
     })
   }
   routes.push({
