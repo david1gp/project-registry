@@ -225,6 +225,15 @@ function trackedRecordCreate(
   }
 }
 
+function recordIsSupersededBy(record: CloudflareDnsTrackedRecord, current: CloudflareDnsTrackedRecord): boolean {
+  return (
+    record.zoneId === current.zoneId &&
+    record.id !== current.id &&
+    record.type.toUpperCase() === current.type.toUpperCase() &&
+    projectDomainNormalize(record.name) === projectDomainNormalize(current.name)
+  )
+}
+
 function fieldEscape(value: string): string {
   return value.replace(/[\s=]+/g, "_")
 }
@@ -1427,6 +1436,14 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
       )
       const next = stateCopy(state)
       const tracked = trackedRecordCreate(reconcileR.data, uniqueOwners)
+      // Cloudflare just listed every record at this hostname and allows at most one of the
+      // reconciled type, so any other tracked id with the same zone, name and type no longer
+      // exists (it was recreated outside the registry). Keeping it would shadow the live id in
+      // later lookups and report the adopted record as unmanaged on every reconciliation.
+      const supersededKeys = next.records
+        .filter((record) => recordIsSupersededBy(record, tracked))
+        .map((record) => recordKeyValue(record))
+      next.records = next.records.filter((record) => !supersededKeys.includes(recordKeyValue(record)))
       const index = next.records.findIndex((record) => recordKeyValue(record) === recordKeyValue(tracked))
       if (index < 0) next.records.push(tracked)
       else next.records[index] = tracked
@@ -1435,6 +1452,7 @@ export function projectRegistryDaemonCloudflareDnsCreate(options: {
         continue
       }
       deletionPendingClear(recordKeyValue(tracked))
+      for (const supersededKey of supersededKeys) deletionPendingClear(supersededKey)
       const recovered = [...statusErrors.values()].some(
         (entry) =>
           entry.owner === project.owner &&

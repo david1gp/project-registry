@@ -279,6 +279,74 @@ describe("projectRegistryDaemonCloudflareDns lifecycle", () => {
     expect(calls.some((call) => call.startsWith("PUT ") || call.startsWith("POST "))).toBe(false)
     await queue.data.shutdown()
   })
+  test("adoption replaces a stale tracked Pages CNAME for the same hostname and stays reconciled", async () => {
+    const timer = timerCreate()
+    const records = new Map([
+      [
+        "live",
+        {
+          id: "live",
+          name: "pages.example.com",
+          type: "CNAME",
+          content: "pages-site.pages.dev",
+          ttl: 1,
+          proxied: true,
+        },
+      ],
+    ])
+    const calls: string[] = []
+    const key = { owner: "leo", name: "pages" }
+    // The record was recreated outside the registry: tracking still names the vanished id.
+    const stored = trackingCreate({
+      version: 1,
+      records: [
+        {
+          zoneId: "zone",
+          zoneName: "example.com",
+          id: "vanished",
+          name: "pages.example.com",
+          type: "CNAME",
+          content: "pages-site.pages.dev",
+          ttl: 1,
+          proxied: true,
+          projectKeys: [key],
+        },
+      ],
+    })
+    const desired: Project = {
+      ...canonicalProject("pages", "registry", "leo", []),
+      pagesDomains: [{ hostname: "pages.example.com", pagesProject: "pages-site", purpose: "primary" }],
+    }
+    const logs: string[] = []
+    const queue = projectRegistryDaemonCloudflareDnsCreate({
+      enabled: true,
+      credentialResolve: async () => createResult("token"),
+      timeoutMs: 1000,
+      serverIpCurrent: () => undefined,
+      timer: timer.timer,
+      logger: (message: string) => logs.push(message),
+      tracking: stored.tracking,
+      repositoryProjectsCurrent: async () => createResult([desired]),
+      fetch: fetchCreate(records, calls),
+    })
+    expect(queue.success).toBe(true)
+    if (!queue.success) return
+    queue.data.start()
+    queue.data.projectCreateAfterPersistence(desired, { noDns: false })
+    await settle()
+    expect(logs.some((line) => line.includes("is_not_managed"))).toBe(true)
+    expect(queue.data.projectPagesDomainAdopt(desired, "pages.example.com").success).toBe(true)
+    await settle()
+    expect(stored.state.records.map((record) => record.id)).toEqual(["live"])
+    logs.length = 0
+    // A later reconciliation (edit, restart, retry) must use the live id, not the vanished one.
+    queue.data.projectEditAfterPersistence(desired, desired)
+    await settle()
+    expect(logs.some((line) => line.includes("outcome=failure"))).toBe(false)
+    expect(queue.data.status().errors).toEqual([])
+    expect(calls.some((call) => call.startsWith("PUT ") || call.startsWith("POST "))).toBe(false)
+    await queue.data.shutdown()
+  })
   test.each(["edit-first", "delete-first"] as const)(
     "moving a project transfers tracking without deleting or recreating its record (%s)",
     async (order) => {
