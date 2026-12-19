@@ -5,6 +5,7 @@ import { caddyStaticRouteFixtures as staticRoutes } from "../../test/fixtures/ca
 import { projectNormalize } from "../project/projectNormalize.js"
 import { projectPortNext } from "../project/projectPortNext.js"
 import { caddyConfigGenerate } from "./caddyConfigGenerate.js"
+import { caddyPagesRoutes } from "./caddyPagesRoutes.js"
 
 function routesOf(config: {
   apps: { http: { servers: { srv0: { routes: unknown[] } } } }
@@ -1144,5 +1145,72 @@ describe("caddyConfigGenerate", () => {
     expect(Object.getPrototypeOf(set)).toBe(Object.prototype)
     expect("inherited" in set).toBe(false)
     expect("polluted" in set).toBe(false)
+  })
+})
+
+describe("caddyConfigGenerate Pages rules", () => {
+  const root = "/home/leo/projects/demos"
+  const rules = {
+    redirects: [{ from: "/old", to: "/new", status: 301 as const }],
+    headers: [{ pattern: "/assets/*", set: [["X-A", "1"]] as Array<[string, string]>, detach: [] }],
+  }
+
+  test("orders control-file and dotfile denies, health, redirects, headers, then static handling", () => {
+    const result = caddyConfigGenerate([caddyConfigGenerateFixtures.static], {}, new Map([[root, rules]]))
+    expect(result.success).toBe(true)
+    if (!result.success) return
+    const inner = innerRoutesOf(routesOf(result.data)[0]!)
+    const [redirects, headers] = caddyPagesRoutes(rules)
+    expect(inner.slice(1)).toEqual([
+      pagesControlDenial,
+      dotfileDenial,
+      staticRoutes.health,
+      redirects!,
+      headers!,
+      staticRoutes.assets(root),
+      staticRoutes.general(root),
+    ])
+  })
+
+  test("applies rules only to the matching static root and never to proxies", () => {
+    const result = caddyConfigGenerate(
+      [caddyConfigGenerateFixtures.static, caddyConfigGenerateFixtures.proxyHeaders],
+      {},
+      new Map([["/somewhere/else", rules]]),
+    )
+    expect(result.success).toBe(true)
+    if (!result.success) return
+    expect(JSON.stringify(result.data)).not.toContain("pages_r0")
+    const withRules = caddyConfigGenerate(
+      [caddyConfigGenerateFixtures.static, caddyConfigGenerateFixtures.proxyHeaders],
+      {},
+      new Map([[root, rules]]),
+    )
+    expect(withRules.success).toBe(true)
+    if (!withRules.success) return
+    const serialized = routesOf(withRules.data).map((route) => JSON.stringify(route))
+    expect(serialized.filter((route) => route.includes("pages_r0"))).toHaveLength(1)
+    expect(serialized.find((route) => route.includes("pages_r0"))).toContain(root)
+  })
+
+  test("serves Pages rules inside path-scoped OIDC gates too", () => {
+    const result = caddyConfigGenerate(
+      [
+        {
+          ...caddyConfigGenerateFixtures.internalStatic,
+          caddy: { ...caddyConfigGenerateFixtures.internalStatic.caddy, oidcPaths: ["/__preview/*"] },
+        },
+      ],
+      { oidc: caddyConfigOidcFixtures.options },
+      new Map([[caddyConfigGenerateFixtures.internalStatic.caddy.path, rules]]),
+    )
+    expect(result.success).toBe(true)
+    if (!result.success) return
+    const inner = innerRoutesOf(routesOf(result.data)[0]!)
+    const gate = inner.find((route) => JSON.stringify(route.match) === JSON.stringify([{ path: ["/__preview/*"] }]))!
+    const gated = (gate.handle as Array<{ routes: Array<Record<string, unknown>> }>)[0]!.routes
+    const [redirects, headers] = caddyPagesRoutes(rules)
+    expect(gated.slice(1, 4)).toEqual([staticRoutes.health, redirects!, headers!])
+    expect(inner.slice(-5, -2)).toEqual([staticRoutes.health, redirects!, headers!])
   })
 })

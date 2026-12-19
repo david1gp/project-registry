@@ -7,6 +7,7 @@ import { caddyConfigBaseMerge } from "../caddy/caddyConfigBaseMerge.js"
 import { caddyConfigBaseRead } from "../caddy/caddyConfigBaseRead.js"
 import { caddyConfigTlsMinimumApply } from "../caddy/caddyConfigTlsMinimumApply.js"
 import { caddyInstanceTargetsResolve } from "../caddy/caddyInstanceTargetsResolve.js"
+import { caddyPagesRulesReaderCreate } from "../caddy/caddyPagesRulesReaderCreate.js"
 import { caddyProcessRunnerAsUser } from "../caddy/caddyProcessRunnerAsUser.js"
 import { devLeaseTrackingCreate } from "../dev/devLeaseTrackingCreate.js"
 import { devLeaseTrackingFilesystemDefault } from "../dev/devLeaseTrackingFilesystemDefault.js"
@@ -218,6 +219,9 @@ export async function projectRegistryDaemonOpen(
           fetch: options.caddyFetch,
           timer: options.timer,
           intervalMs: config.regenerationIntervalMs,
+          // Pages `_redirects`/`_headers` of static roots; warnings go to the daemon log (journal).
+          pagesRulesRead:
+            options.pagesRulesRead ?? caddyPagesRulesReaderCreate({ log: (message) => console.warn(message) }),
           validationTimeoutMs: config.validationTimeoutMs,
           loadTimeoutMs: config.loadTimeoutMs,
           // Local reconciliation can introduce new versioned TLS paths at startup.

@@ -1,6 +1,7 @@
 import type { PromiseResult } from "#result"
 import type { ProjectAccessLogSource } from "../access-log/ProjectAccessLogSource.js"
 import type { CaddyApplication } from "../caddy/CaddyApplication.js"
+import type { CaddyApplicationOptions } from "../caddy/CaddyApplicationOptions.js"
 import type { CaddyFetch } from "../caddy/CaddyFetch.js"
 import type { CaddyProcessRunner } from "../caddy/CaddyProcessRunner.js"
 import type { CaddyTimer } from "../caddy/CaddyTimer.js"
@@ -61,6 +62,8 @@ export type ProjectRegistryDaemonOptions = {
   devClock?: () => number
   devWait?: (ms: number) => Promise<void>
   caddyFetch?: CaddyFetch
+  /** Pages `_redirects`/`_headers` reader for static roots; defaults to the filesystem reader. */
+  pagesRulesRead?: CaddyApplicationOptions["pagesRulesRead"]
   serverIpFilesystem?: ProjectRegistryDaemonServerIpFilesystem
   serverIpFetch?: CaddyFetch
   serverIpLogger?: ProjectRegistryDaemonServerIpLogger

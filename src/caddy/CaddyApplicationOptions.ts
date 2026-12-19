@@ -8,6 +8,7 @@ import type { CaddyClock } from "./CaddyClock.js"
 import type { CaddyConfig } from "./CaddyConfig.js"
 import type { CaddyConfigValidateOptions } from "./CaddyConfigValidateOptions.js"
 import type { CaddyFetch } from "./CaddyFetch.js"
+import type { CaddyPagesRules } from "./CaddyPagesRules.js"
 import type { CaddyTimer } from "./CaddyTimer.js"
 import type { CaddyConfigOptions } from "./caddyConfigOptionsSchema.js"
 
@@ -31,4 +32,6 @@ export type CaddyApplicationOptions = {
   initializeFromGeneratedConfig?: boolean
   /** Access-log retention reconciliation; defaults to projectAccessLogRetentionReconcile. Tests inject hooks here. */
   retentionReconcile?: (options: ProjectAccessLogRetentionReconcileOptions) => PromiseResult<true>
+  /** Reads parsed `_redirects`/`_headers` per static root; omitted: no Pages rules are emitted. */
+  pagesRulesRead?: (roots: readonly string[]) => Promise<ReadonlyMap<string, CaddyPagesRules>>
 }

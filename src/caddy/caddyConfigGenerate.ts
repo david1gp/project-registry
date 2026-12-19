@@ -8,12 +8,16 @@ import type { ProjectCanonical } from "../project/projectCanonicalSchema.js"
 import { projectLocalCaddyEntries } from "../project/projectLocalCaddyEntries.js"
 import { projectMigrate } from "../project/projectMigrate.js"
 import type { CaddyConfig } from "./CaddyConfig.js"
+import type { CaddyPagesRules } from "./CaddyPagesRules.js"
 import type { CaddyConfigOptions, OidcOptions } from "./caddyConfigOptionsSchema.js"
 import { caddyConfigOptionsSchema } from "./caddyConfigOptionsSchema.js"
 import { caddyDocsTemplate } from "./caddyDocsTemplate.js"
+import { caddyPagesRoutes } from "./caddyPagesRoutes.js"
 import { caddyProxyStreamCloseDelay } from "./caddyProxyStreamCloseDelay.js"
 
 type CaddyProject = ProjectCanonical
+
+type CaddyPagesRulesByRoot = ReadonlyMap<string, CaddyPagesRules>
 
 type CaddyProjectRoute = {
   project: CaddyProject
@@ -375,7 +379,22 @@ function redirectRoute(caddy: ProjectCaddy): Record<string, unknown> {
   }
 }
 
-function projectRoute(route: CaddyProjectRoute, options: CaddyConfigOptions): Record<string, unknown> {
+// Static serving after the deny routes: health, the root's `_redirects` and
+// `_headers` (when the daemon read them), then assets and the general route.
+function staticServeRoutes(caddy: ProjectCaddy, pagesRules: CaddyPagesRulesByRoot): Record<string, unknown>[] {
+  return [
+    staticHealthRoute(),
+    ...caddyPagesRoutes(pagesRules.get(caddy.path)),
+    staticAssetsRoute(caddy),
+    staticRoute(caddy),
+  ]
+}
+
+function projectRoute(
+  route: CaddyProjectRoute,
+  options: CaddyConfigOptions,
+  pagesRules: CaddyPagesRulesByRoot,
+): Record<string, unknown> {
   const caddy = route.caddy
   if (caddy.kind === "redirect") return redirectRoute(caddy)
   const inner: Record<string, unknown>[] = []
@@ -446,29 +465,19 @@ function projectRoute(route: CaddyProjectRoute, options: CaddyConfigOptions): Re
       inner.push(proxyAssetsRoute(caddy))
       inner.push({ handle: proxyRouteHandles(caddy) })
     } else {
-      const staticProjectRoute = staticRoute(caddy)
       inner.push({
         match: [{ path: [...oidcPaths] }],
         handle: [
           {
             handler: "subroute",
-            routes: [
-              { handle: [oidcHandler(options.oidc.providerName)] },
-              staticHealthRoute(),
-              staticAssetsRoute(caddy),
-              staticProjectRoute,
-            ],
+            routes: [{ handle: [oidcHandler(options.oidc.providerName)] }, ...staticServeRoutes(caddy, pagesRules)],
           },
         ],
       })
-      inner.push(staticHealthRoute())
-      inner.push(staticAssetsRoute(caddy))
-      inner.push(staticProjectRoute)
+      inner.push(...staticServeRoutes(caddy, pagesRules))
     }
   } else if (caddy.kind === "static") {
-    inner.push(staticHealthRoute())
-    inner.push(staticAssetsRoute(caddy))
-    inner.push(staticRoute(caddy))
+    inner.push(...staticServeRoutes(caddy, pagesRules))
   } else {
     inner.push(proxyAssetsRoute(caddy))
     inner.push({ handle: proxyRouteHandles(caddy) })
@@ -563,7 +572,15 @@ function projectDomainsValidate(routes: readonly CaddyProjectRoute[]): Result<vo
   return createResult(undefined)
 }
 
-export function caddyConfigGenerate(projects: unknown, options: unknown = {}): Result<CaddyConfig> {
+/**
+ * `pagesRules`: parsed `_redirects`/`_headers` per static root path (see
+ * caddyPagesRulesReaderCreate). Omitted by callers that only validate rows.
+ */
+export function caddyConfigGenerate(
+  projects: unknown,
+  options: unknown = {},
+  pagesRules: CaddyPagesRulesByRoot = new Map(),
+): Result<CaddyConfig> {
   const op = "caddyConfigGenerate"
   try {
     const projectsParsed = projectsParse(projects)
@@ -582,7 +599,7 @@ export function caddyConfigGenerate(projects: unknown, options: unknown = {}): R
           servers: {
             srv0: {
               listen: optionsParsed.output.httpsListeners ?? [optionsParsed.output.httpsListener],
-              routes: active.map((route) => projectRoute(route, optionsParsed.output)),
+              routes: active.map((route) => projectRoute(route, optionsParsed.output, pagesRules)),
             },
           },
         },
