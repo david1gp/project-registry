@@ -152,6 +152,7 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
       "--clear-oidc-paths",
       "--clear-dev-command",
       "--clear-service-command",
+      "--remove-service",
       "--clear-service-env-file",
       "--clear-service-container",
       "--clear-service-schedule",
@@ -613,12 +614,14 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
   const hasFilterOptions = section !== undefined || hasListMetadata
   const clearDevCommand = booleans.has("--clear-dev-command")
   const hasDevCommandOptions = devCommand !== undefined || clearDevCommand
+  const removeService = booleans.has("--remove-service")
   const clearServiceCommand = booleans.has("--clear-service-command")
   const clearServiceEnvFile = booleans.has("--clear-service-env-file")
   const clearServiceContainer = booleans.has("--clear-service-container")
   const clearSchedule = booleans.has("--clear-service-schedule")
   const autostart = booleans.has("--autostart") ? true : booleans.has("--no-autostart") ? false : undefined
   const hasManagedOptions =
+    removeService ||
     serviceCommand !== undefined ||
     clearServiceCommand ||
     serviceEnvFile !== undefined ||
@@ -978,14 +981,20 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
     !hasLabelOptions &&
     !hasFilterOptions &&
     !tokenStdin &&
-    !hasAccessLogOptions &&
+    before === undefined &&
     !hasStateOptions &&
     !hasHttp &&
-    owner === undefined
+    !hasManagedOptions &&
+    !hasDevCommandOptions
   ) {
     if (!projectNamePattern.test(value)) return projectNameError(op)
     return createResult({
-      command: { kind: "route-check", name: value, ...(service === undefined ? {} : { service }) },
+      command: {
+        kind: "route-check",
+        name: value,
+        ...(service === undefined ? {} : { service }),
+        ...(owner === undefined ? {} : { owner }),
+      },
       json,
       socket,
     })
@@ -1179,11 +1188,23 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
     if (booleans.has("--autostart") && booleans.has("--no-autostart")) {
       return createResultError(op, "Options --autostart and --no-autostart cannot be combined.")
     }
+    if (
+      removeService &&
+      (serviceCommand !== undefined ||
+        clearServiceCommand ||
+        serviceEnvFile !== undefined ||
+        clearServiceEnvFile ||
+        serviceContainer !== undefined ||
+        clearServiceContainer ||
+        clearSchedule ||
+        scheduleCalendar !== undefined ||
+        scheduleRandomDelay !== undefined ||
+        autostart !== undefined)
+    ) {
+      return createResultError(op, "Option --remove-service cannot be combined with managed service options.")
+    }
     if (hasManagedOptions && service === undefined) {
-      return createResultError(
-        op,
-        "Options --service-command, --service-env-file, --service-container, and --autostart require --service.",
-      )
+      return createResultError(op, "Managed service options, including --remove-service, require --service.")
     }
     return createResult({
       command: {
@@ -1197,6 +1218,7 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
         ...(hasManagedOptions
           ? {
               managed: {
+                ...(removeService ? { remove: true } : {}),
                 ...(serviceCommand === undefined ? {} : { command: serviceCommand }),
                 ...(clearServiceCommand ? { clearCommand: true } : {}),
                 ...(serviceEnvFile === undefined ? {} : { envFile: serviceEnvFile }),

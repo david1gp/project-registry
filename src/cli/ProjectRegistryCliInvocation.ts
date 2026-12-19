@@ -73,7 +73,7 @@ export type ProjectRegistryCliInvocation = {
         follow?: boolean
       }
     | { kind: "project-access-logs"; name: string; owner?: string; limit?: number; before?: string }
-    | { kind: "route-check"; name: string; service?: string }
+    | { kind: "route-check"; name: string; service?: string; owner?: string }
     | { kind: "history"; limit?: number }
     | { kind: "docs"; name: string; path: string; http: boolean }
     | { kind: "docs-local"; path: string; http: boolean; owner?: string }

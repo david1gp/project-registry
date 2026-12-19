@@ -3,6 +3,7 @@ import type { ProjectServiceManagedContainer } from "../project/projectServiceMa
 import type { ProjectService } from "../project/projectServiceSchema.js"
 
 export type ProjectServicesManagedPatch = {
+  remove?: boolean
   command?: string
   clearCommand?: boolean
   envFile?: string
@@ -31,6 +32,14 @@ export function projectServicesManagedApply(
   const op = "projectServicesManagedApply"
   if (patch === undefined) return createResult([...services])
   const target = services.find((service) => service.id === serviceId)
+  if (patch.remove === true) {
+    if (target === undefined) return createResultError(op, `Service ${serviceId} does not exist.`)
+    return createResult(
+      services.map((service) =>
+        service.id === serviceId ? ({ ...service, service: null } as unknown as ProjectService) : service,
+      ),
+    )
+  }
   if (target === undefined) {
     if (patch.command === undefined) {
       return createResultError(

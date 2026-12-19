@@ -36,6 +36,11 @@ const assetsCacheContentTypes = [
   "application/json*",
 ]
 
+const pagesControlDenial = {
+  match: [{ path: ["/_headers", "/_redirects", "/_routes.json", "/_worker.js"] }],
+  handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
+}
+
 const dotfileDenial = {
   match: [{ not: [{ path: ["/.well-known", "/.well-known/*"] }], path_regexp: { pattern: "(^|/)\\." } }],
   handle: [{ handler: "static_response", body: "Not found", status_code: 404 }],
@@ -616,9 +621,10 @@ describe("caddyConfigGenerate", () => {
     if (!result.success) return
 
     const inner = innerRoutesOf(routesOf(result.data)[0]!)
-    expect(inner).toHaveLength(5)
-    expect(inner[1]).toEqual(dotfileDenial)
-    expect(inner.slice(2)).toEqual([
+    expect(inner).toHaveLength(6)
+    expect(inner[1]).toEqual(pagesControlDenial)
+    expect(inner[2]).toEqual(dotfileDenial)
+    expect(inner.slice(3)).toEqual([
       staticRoutes.health,
       staticRoutes.assets("/home/leo/projects/demos"),
       staticRoutes.general("/home/leo/projects/demos"),
@@ -744,6 +750,23 @@ describe("caddyConfigGenerate", () => {
     )
   })
 
+  test("denies Pages control files on static routes but not proxies", () => {
+    for (const [project, expected] of [
+      [caddyConfigGenerateFixtures.static, true],
+      [caddyConfigGenerateFixtures.proxy, false],
+    ] as const) {
+      const result = caddyConfigGenerate([project])
+      expect(result.success).toBe(true)
+      if (!result.success) continue
+      const inner = innerRoutesOf(routesOf(result.data)[0]!)
+      expect(inner.some((route) => JSON.stringify(route) === JSON.stringify(pagesControlDenial))).toBe(expected)
+      if (expected)
+        expect(
+          inner.indexOf(inner.find((route) => JSON.stringify(route) === JSON.stringify(pagesControlDenial))!),
+        ).toBeLessThan(inner.findIndex((route) => JSON.stringify(route).includes("file_server")))
+    }
+  })
+
   test("denies dot-segments on every static route except /.well-known, before any file server", () => {
     const result = caddyConfigGenerate([caddyConfigGenerateFixtures.static])
 
@@ -763,8 +786,9 @@ describe("caddyConfigGenerate", () => {
     if (!result.success) return
 
     const inner = innerRoutesOf(routesOf(result.data)[0]!)
-    expect(inner[3]).toEqual(dotfileDenial)
-    expect(inner[4]).toEqual({
+    expect(inner[1]).toEqual(pagesControlDenial)
+    expect(inner[4]).toEqual(dotfileDenial)
+    expect(inner[5]).toEqual({
       match: [{ not: [{ path: ["/README.md"] }, { path: ["/data/*"] }] }],
       handle: [
         {
@@ -775,7 +799,7 @@ describe("caddyConfigGenerate", () => {
       ],
     })
     const browse = { template_file: "/home/leo/templates/browse.html" }
-    expect(inner.slice(5)).toEqual([
+    expect(inner.slice(6)).toEqual([
       staticRoutes.health,
       staticRoutes.assets("/home/leo/projects/blue", { browse, spa: true }),
       staticRoutes.general("/home/leo/projects/blue", { browse, spa: true }),

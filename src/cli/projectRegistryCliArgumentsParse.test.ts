@@ -117,6 +117,11 @@ describe("projectRegistryCliArgumentsParse", () => {
     ],
     [["history", "--limit=7"], { kind: "history", limit: 7 }],
     [["project", "route-check", "site"], { kind: "route-check", name: "site" }],
+    [["project", "route-check", "site", "--owner", "shared"], { kind: "route-check", name: "site", owner: "shared" }],
+    [
+      ["project", "edit", "site", "--service", "default", "--remove-service"],
+      { kind: "project-edit", name: "site", service: "default", managed: { remove: true }, caddy: {} },
+    ],
     [["project", "route-check", "site", "--service", "api"], { kind: "route-check", name: "site", service: "api" }],
     [
       ["project", "route-check", "site", "--service=api-preview"],
@@ -490,6 +495,14 @@ describe("projectRegistryCliArgumentsParse", () => {
     [["project", "access-logs", "site", "--before", "--json"], "Option --before requires a bounded cursor."],
     [["project", "access-logs", "site", "--before", "--limit", "25"], "Option --before requires a bounded cursor."],
     [["project", "access-logs", "site", "--before="], "Option --before requires a bounded cursor."],
+    [
+      ["project", "edit", "site", "--remove-service"],
+      "Managed service options, including --remove-service, require --service.",
+    ],
+    [
+      ["project", "edit", "site", "--service", "default", "--remove-service", "--autostart"],
+      "Option --remove-service cannot be combined with managed service options.",
+    ],
     [["project", "route-check"], "Unknown command or invalid syntax: project route-check."],
     [
       ["project", "route-check", "Site"],
@@ -559,7 +572,7 @@ describe("projectRegistryCliArgumentsParse", () => {
     [["project", "list", "-f"], "Unknown option: -f."],
     [
       ["project", "edit", "archive", "--autostart"],
-      "Options --service-command, --service-env-file, --service-container, and --autostart require --service.",
+      "Managed service options, including --remove-service, require --service.",
     ],
     [
       ["project", "edit", "archive", "--service", "web", "--service-env-file", "../secrets/.env"],

@@ -558,6 +558,21 @@ describe("projectRegistryCliRun", () => {
     )
   })
 
+  test("checks shared project routes through the owner-scoped API", async () => {
+    const paths: string[] = []
+    const exitCode = await projectRegistryCliRun(["project", "route-check", "studicommunity", "--owner", "shared"], {
+      environment: { USER: "david" },
+      requestFetch: async (input) => {
+        paths.push(new URL(String(input)).pathname)
+        return Response.json({ success: true, data: { project: "studicommunity", rows: [] } })
+      },
+      stdout: () => {},
+      stderr: () => {},
+    })
+    expect(exitCode).toBe(0)
+    expect(paths).toEqual(["/api/v1/users/shared/projects/studicommunity/route-check"])
+  })
+
   test("repairs static service roots through the authenticated owner POST route", async () => {
     const requests: Array<{ path: string; method: string; unix: string | undefined }> = []
     const stdout: string[] = []
@@ -1242,6 +1257,13 @@ describe("projectRegistryCliRun", () => {
       ],
     })
     expect(bodies[1]).toMatchObject({ services: [{ id: "default", service: { autostart: true, container: null } }] })
+    expect(
+      await projectRegistryCliRun(
+        ["project", "edit", "scraper", "--owner", "shared", "--service", "default", "--remove-service"],
+        options,
+      ),
+    ).toBe(0)
+    expect(bodies[2]).toMatchObject({ services: [{ id: "default", service: null, caddy: { port: 11111 } }] })
   })
 
   test("adds a background worker service without a port or domain via --service-command", async () => {
