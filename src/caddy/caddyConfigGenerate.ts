@@ -307,9 +307,75 @@ function staticFileServer(caddy: ProjectCaddy): Record<string, unknown> {
   return fileServer
 }
 
+// 308 to `location`, keeping the request query (Pages behaviour for its HTML redirects).
+function staticPermanentRedirect(location: string): Record<string, unknown> {
+  return {
+    handler: "subroute",
+    routes: [
+      {
+        match: [{ vars_regexp: { "{http.request.uri.query}": { pattern: "." } } }],
+        handle: [
+          {
+            handler: "static_response",
+            status_code: 308,
+            headers: { Location: [`${location}?{http.request.uri.query}`] },
+          },
+        ],
+      },
+      { handle: [{ handler: "static_response", status_code: 308, headers: { Location: [location] } }] },
+    ],
+  }
+}
+
+// Pages trailing-slash handling for HTML (developers.cloudflare.com/pages/configuration/serving-pages):
+// - `/foo/` with `foo.html` but no `foo/index.html` → 308 `/foo`;
+// - `/foo` with `foo/index.html` but neither a `foo` file nor `foo.html` → 308 `/foo/`.
+// The capture excludes empty segments, so a `//host/` path can never become a protocol-relative Location.
+function staticTrailingSlashRoutes(caddy: ProjectCaddy): Record<string, unknown>[] {
+  const path = "{http.request.uri.path}"
+  const withoutSlash = "{http.regexp.pages_slash.1}"
+  return [
+    {
+      match: [{ path_regexp: { name: "pages_slash", pattern: "^(/[^/]+(?:/[^/]+)*)/$" } }],
+      handle: [
+        {
+          handler: "subroute",
+          routes: [
+            {
+              match: [
+                {
+                  file: { root: caddy.path, try_files: [`${withoutSlash}.html`] },
+                  not: [{ file: { root: caddy.path, try_files: [`${path}index.html`] } }],
+                },
+              ],
+              handle: [staticPermanentRedirect(withoutSlash)],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      match: [
+        {
+          not: [{ path_regexp: { pattern: "/$" } }, { file: { root: caddy.path, try_files: [path, `${path}.html`] } }],
+          file: { root: caddy.path, try_files: [`${path}/index.html`] },
+        },
+      ],
+      handle: [staticPermanentRedirect(`${path}/`)],
+    },
+  ]
+}
+
+// SPA fallback skips requests that look like static assets (a missing chunk, image or data
+// file must stay a 404); any other path, also one with a dot such as `/views/Report v1.2`,
+// gets index.html like Pages' SPA mode.
+const staticSpaAssetPattern =
+  "(?i)\\.(?:js|mjs|cjs|css|map|json|txt|xml|webmanifest|wasm|png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|woff2?|ttf|otf|eot|mp4|webm|mp3|wav|ogg|pdf)$"
+
 function staticRoute(caddy: ProjectCaddy, assets = false): Record<string, unknown> {
   const path = "{http.request.uri.path}"
   const routes: Record<string, unknown>[] = [
+    ...(assets ? [] : staticTrailingSlashRoutes(caddy)),
     {
       match: [
         { file: { root: caddy.path, try_files: assets ? [path] : [path, `${path}.html`, `${path}/index.html`] } },
@@ -320,7 +386,10 @@ function staticRoute(caddy: ProjectCaddy, assets = false): Record<string, unknow
   if (caddy.spa === true && !assets) {
     routes.push({
       match: [
-        { not: [{ path_regexp: { pattern: "\\.[^/]+$" } }], file: { root: caddy.path, try_files: ["/index.html"] } },
+        {
+          not: [{ path_regexp: { pattern: staticSpaAssetPattern } }],
+          file: { root: caddy.path, try_files: ["/index.html"] },
+        },
       ],
       handle: [{ handler: "rewrite", uri: "/index.html" }, staticFileServer(caddy)],
     })

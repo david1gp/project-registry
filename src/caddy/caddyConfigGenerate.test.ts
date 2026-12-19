@@ -1214,3 +1214,57 @@ describe("caddyConfigGenerate Pages rules", () => {
     expect(inner.slice(-5, -2)).toEqual([staticRoutes.health, redirects!, headers!])
   })
 })
+
+describe("caddyConfigGenerate static Pages URL handling", () => {
+  function generalSubroutes(spa: boolean): Array<Record<string, unknown>> {
+    const project = {
+      ...caddyConfigGenerateFixtures.static,
+      caddy: { ...caddyConfigGenerateFixtures.static.caddy, spa },
+    }
+    const result = caddyConfigGenerate([project])
+    if (!result.success) throw new Error(result.errorMessage)
+    const general = innerRoutesOf(routesOf(result.data)[0]!).at(-1)!
+    return (general.handle as Array<{ handler: string; routes?: Array<Record<string, unknown>> }>).at(-1)!.routes!
+  }
+
+  test("redirects trailing slashes before serving files, never on /assets/*", () => {
+    const routes = generalSubroutes(false)
+    expect(JSON.stringify(routes[0])).toContain("pages_slash")
+    expect(JSON.stringify(routes[0])).toContain('"status_code":308')
+    expect(JSON.stringify(routes[1])).toContain('"Location":["{http.request.uri.path}/"]')
+    expect(JSON.stringify(routes[2]!.match)).toContain("{http.request.uri.path}.html")
+    const result = caddyConfigGenerate([caddyConfigGenerateFixtures.static])
+    if (!result.success) throw new Error(result.errorMessage)
+    const assets = innerRoutesOf(routesOf(result.data)[0]!).at(-2)!
+    expect(assets.match).toEqual([{ path: ["/assets/*"] }])
+    expect(JSON.stringify(assets)).not.toContain("pages_slash")
+  })
+
+  test("trailing-slash capture never yields a protocol-relative Location", () => {
+    const pattern = /^(\/[^/]+(?:\/[^/]+)*)\/$/
+    expect(pattern.exec("/datenschutz/")?.[1]).toBe("/datenschutz")
+    expect(pattern.exec("/a/b/")?.[1]).toBe("/a/b")
+    expect(pattern.exec("//evil.example/")).toBeNull()
+    expect(pattern.exec("/")).toBeNull()
+  })
+
+  test("SPA fallback serves dotted routes but not asset-looking paths", () => {
+    const spa = generalSubroutes(true).find((route) => JSON.stringify(route.handle).includes('"uri":"/index.html"'))!
+    const pattern = (spa.match as Array<{ not: Array<{ path_regexp: { pattern: string } }> }>)[0]!.not[0]!.path_regexp
+      .pattern
+    const regex = new RegExp(pattern.replace("(?i)", ""), "i")
+    for (const path of ["/views/Report v1.2", "/user/john.doe", "/v1.2/report", "/a"])
+      expect(regex.test(path)).toBe(false)
+    for (const path of [
+      "/app.js",
+      "/x/style.CSS",
+      "/a.map",
+      "/logo.png",
+      "/f.woff2",
+      "/data.json",
+      "/robots.txt",
+      "/s.xml",
+    ])
+      expect(regex.test(path)).toBe(true)
+  })
+})
