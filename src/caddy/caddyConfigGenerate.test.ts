@@ -1160,16 +1160,23 @@ describe("caddyConfigGenerate Pages rules", () => {
     expect(result.success).toBe(true)
     if (!result.success) return
     const inner = innerRoutesOf(routesOf(result.data)[0]!)
-    const [redirects, headers] = caddyPagesRoutes(rules)
+    const pages = caddyPagesRoutes(rules)
     expect(inner.slice(1)).toEqual([
       pagesControlDenial,
       dotfileDenial,
       staticRoutes.health,
-      redirects!,
-      headers!,
-      staticRoutes.assets(root),
-      staticRoutes.general(root),
+      ...pages.redirects,
+      staticRoutes.assets(root, { pagesHeaders: pages.headers }),
+      staticRoutes.general(root, { pagesHeaders: pages.headers }),
     ])
+    // The 404 page and the bare fallback never get `_headers`.
+    const fileRoutes = (
+      staticRoutes.general(root, { pagesHeaders: pages.headers }).handle as Array<{ routes?: unknown[] }>
+    )
+      .at(-1)!
+      .routes!.map((route) => JSON.stringify(route))
+    expect(fileRoutes.filter((route) => route.includes("pages_h0"))).toHaveLength(1)
+    expect(fileRoutes.find((route) => route.includes("/404.html"))).not.toContain("pages_h0")
   })
 
   test("applies rules only to the matching static root and never to proxies", () => {
@@ -1209,9 +1216,21 @@ describe("caddyConfigGenerate Pages rules", () => {
     const inner = innerRoutesOf(routesOf(result.data)[0]!)
     const gate = inner.find((route) => JSON.stringify(route.match) === JSON.stringify([{ path: ["/__preview/*"] }]))!
     const gated = (gate.handle as Array<{ routes: Array<Record<string, unknown>> }>)[0]!.routes
-    const [redirects, headers] = caddyPagesRoutes(rules)
-    expect(gated.slice(1, 4)).toEqual([staticRoutes.health, redirects!, headers!])
-    expect(inner.slice(-5, -2)).toEqual([staticRoutes.health, redirects!, headers!])
+    const pages = caddyPagesRoutes(rules)
+    const served = [
+      staticRoutes.health,
+      ...pages.redirects,
+      staticRoutes.assets(caddyConfigGenerateFixtures.internalStatic.caddy.path, {
+        pagesHeaders: pages.headers,
+        browse: {},
+      }),
+      staticRoutes.general(caddyConfigGenerateFixtures.internalStatic.caddy.path, {
+        pagesHeaders: pages.headers,
+        browse: {},
+      }),
+    ]
+    expect(gated.slice(1)).toEqual(served)
+    expect(inner.slice(-4)).toEqual(served)
   })
 })
 

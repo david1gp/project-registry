@@ -35,8 +35,8 @@ describe("caddyPagesPatternCompile", () => {
 
 describe("caddyPagesRoutes", () => {
   test("renders nothing without rules", () => {
-    expect(caddyPagesRoutes(undefined)).toEqual([])
-    expect(caddyPagesRoutes({ redirects: [], headers: [] })).toEqual([])
+    expect(caddyPagesRoutes(undefined)).toEqual({ redirects: [], headers: undefined })
+    expect(caddyPagesRoutes({ redirects: [], headers: [] })).toEqual({ redirects: [], headers: undefined })
   })
 
   test("renders redirects in file order: 3xx static responses keeping the query, 200 rewrites", () => {
@@ -50,7 +50,7 @@ describe("caddyPagesRoutes", () => {
         "/x /y{env.HOME} 307",
       ].join("\n"),
     )
-    expect(caddyPagesRoutes({ redirects, headers: [] })).toEqual([
+    expect(caddyPagesRoutes({ redirects, headers: [] }).redirects).toEqual([
       {
         handle: [
           {
@@ -129,7 +129,7 @@ describe("caddyPagesRoutes", () => {
   })
 
   test("omits the query route when every rule is a rewrite", () => {
-    const routes = caddyPagesRoutes({ redirects: [{ from: "/app/*", to: "/spa", status: 200 }], headers: [] })
+    const routes = caddyPagesRoutes({ redirects: [{ from: "/app/*", to: "/spa", status: 200 }], headers: [] }).redirects
     const subroute = (routes[0]!.handle as Array<{ routes: unknown[] }>)[0]!
     expect(subroute.routes).toHaveLength(1)
   })
@@ -148,58 +148,50 @@ describe("caddyPagesRoutes", () => {
         "  ! Server",
       ].join("\n"),
     )
-    expect(caddyPagesRoutes({ redirects: [], headers })).toEqual([
-      {
-        handle: [
-          {
-            handler: "subroute",
-            routes: [
-              {
-                match: [
-                  {
-                    vars_regexp: {
-                      "{http.request.orig_uri.path}": { name: "pages_h0", pattern: "^/assets/(?P<splat>.*)$" },
-                    },
-                  },
-                ],
-                handle: [
-                  {
-                    handler: "headers",
-                    response: {
-                      add: {
-                        "Cache-Control": ["public, max-age=31536000, immutable"],
-                        Link: ["</a.css>; rel=preload", "</b.css>; rel=preload"],
-                      },
-                    },
-                  },
-                  { handler: "headers", response: { deferred: true, delete: ["ETag"] } },
-                ],
+    expect(caddyPagesRoutes({ redirects: [], headers }).headers).toEqual({
+      handler: "subroute",
+      routes: [
+        {
+          match: [
+            {
+              vars_regexp: {
+                "{http.request.orig_uri.path}": { name: "pages_h0", pattern: "^/assets/(?P<splat>.*)$" },
               },
-              {
-                match: [
-                  {
-                    vars_regexp: {
-                      "{http.request.orig_uri.path}": { name: "pages_h1", pattern: "^/users/(?P<id>[^/]+)$" },
-                    },
-                  },
-                ],
-                handle: [
-                  {
-                    handler: "headers",
-                    response: { add: { "X-User": ["{http.regexp.pages_h1.id} \\{x\\}"] } },
-                  },
-                ],
+            },
+          ],
+          handle: [
+            {
+              handler: "headers",
+              response: {
+                add: {
+                  "Cache-Control": ["public, max-age=31536000, immutable"],
+                  Link: ["</a.css>; rel=preload", "</b.css>; rel=preload"],
+                },
               },
-              {
-                match: [
-                  { vars_regexp: { "{http.request.orig_uri.path}": { name: "pages_h2", pattern: "^/no-set$" } } },
-                ],
-                handle: [{ handler: "headers", response: { deferred: true, delete: ["Server"] } }],
+            },
+            { handler: "headers", response: { deferred: true, delete: ["ETag"] } },
+          ],
+        },
+        {
+          match: [
+            {
+              vars_regexp: {
+                "{http.request.orig_uri.path}": { name: "pages_h1", pattern: "^/users/(?P<id>[^/]+)$" },
               },
-            ],
-          },
-        ],
-      },
-    ])
+            },
+          ],
+          handle: [
+            {
+              handler: "headers",
+              response: { add: { "X-User": ["{http.regexp.pages_h1.id} \\{x\\}"] } },
+            },
+          ],
+        },
+        {
+          match: [{ vars_regexp: { "{http.request.orig_uri.path}": { name: "pages_h2", pattern: "^/no-set$" } } }],
+          handle: [{ handler: "headers", response: { deferred: true, delete: ["Server"] } }],
+        },
+      ],
+    })
   })
 })

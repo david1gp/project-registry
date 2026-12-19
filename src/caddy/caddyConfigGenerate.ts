@@ -372,7 +372,13 @@ function staticTrailingSlashRoutes(caddy: ProjectCaddy): Record<string, unknown>
 const staticSpaAssetPattern =
   "(?i)\\.(?:js|mjs|cjs|css|map|json|txt|xml|webmanifest|wasm|png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|woff2?|ttf|otf|eot|mp4|webm|mp3|wav|ogg|pdf)$"
 
-function staticRoute(caddy: ProjectCaddy, assets = false): Record<string, unknown> {
+function staticRoute(
+  caddy: ProjectCaddy,
+  assets = false,
+  pagesHeaders?: Record<string, unknown>,
+): Record<string, unknown> {
+  // `_headers` apply only where an existing file is served (not the 404 page).
+  const headers = pagesHeaders === undefined ? [] : [pagesHeaders]
   const path = "{http.request.uri.path}"
   const routes: Record<string, unknown>[] = [
     ...(assets ? [] : staticTrailingSlashRoutes(caddy)),
@@ -380,7 +386,7 @@ function staticRoute(caddy: ProjectCaddy, assets = false): Record<string, unknow
       match: [
         { file: { root: caddy.path, try_files: assets ? [path] : [path, `${path}.html`, `${path}/index.html`] } },
       ],
-      handle: [{ handler: "rewrite", uri: "{http.matchers.file.relative}" }, staticFileServer(caddy)],
+      handle: [{ handler: "rewrite", uri: "{http.matchers.file.relative}" }, ...headers, staticFileServer(caddy)],
     },
   ]
   if (caddy.spa === true && !assets) {
@@ -391,7 +397,7 @@ function staticRoute(caddy: ProjectCaddy, assets = false): Record<string, unknow
           file: { root: caddy.path, try_files: ["/index.html"] },
         },
       ],
-      handle: [{ handler: "rewrite", uri: "/index.html" }, staticFileServer(caddy)],
+      handle: [{ handler: "rewrite", uri: "/index.html" }, ...headers, staticFileServer(caddy)],
     })
   }
   routes.push({
@@ -414,8 +420,8 @@ function staticRoute(caddy: ProjectCaddy, assets = false): Record<string, unknow
   }
 }
 
-function staticAssetsRoute(caddy: ProjectCaddy): Record<string, unknown> {
-  return staticRoute(caddy, true)
+function staticAssetsRoute(caddy: ProjectCaddy, pagesHeaders?: Record<string, unknown>): Record<string, unknown> {
+  return staticRoute(caddy, true, pagesHeaders)
 }
 
 function staticHealthRoute(): Record<string, unknown> {
@@ -451,11 +457,12 @@ function redirectRoute(caddy: ProjectCaddy): Record<string, unknown> {
 // Static serving after the deny routes: health, the root's `_redirects` and
 // `_headers` (when the daemon read them), then assets and the general route.
 function staticServeRoutes(caddy: ProjectCaddy, pagesRules: CaddyPagesRulesByRoot): Record<string, unknown>[] {
+  const pages = caddyPagesRoutes(pagesRules.get(caddy.path))
   return [
     staticHealthRoute(),
-    ...caddyPagesRoutes(pagesRules.get(caddy.path)),
-    staticAssetsRoute(caddy),
-    staticRoute(caddy),
+    ...pages.redirects,
+    staticAssetsRoute(caddy, pages.headers),
+    staticRoute(caddy, false, pages.headers),
   ]
 }
 

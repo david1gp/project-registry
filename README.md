@@ -185,7 +185,8 @@ this order: Pages control-file and dotfile deny → `/__preview/health` → redi
   100 dynamic rules, 1000 characters per rule.
 - `_headers`: an unindented path pattern (same syntax), then indented `Name: value` lines (added; several matching
   rules all apply, in file order) and `! Name` lines (removed). Rules match the requested path (also after a 200
-  rewrite) and apply to every response served from the root except redirects. At most 100 rules.
+  rewrite) and apply to responses that serve an existing file (incl. clean URLs and the SPA fallback), not to
+  redirects or the 404 page. At most 100 rules.
   `_headers` values win over the default `Cache-Control` handling.
 - Unsupported or invalid lines (other statuses, absolute-URL patterns, query matching, `{`/`}`/`\` in patterns, …) are
   skipped and logged in the daemon journal with file, line and reason; braces in targets/values are escaped, never
@@ -200,6 +201,11 @@ project-registry project reload <name> [--owner shared]
 
 It requires project write access, fails with 409 for projects without static services and with 503 when Caddy did
 not apply the config.
+
+Static rows also mirror Pages' HTML URL handling: `/foo/` answers 308 `/foo` when only `foo.html` exists, `/foo`
+answers 308 `/foo/` when only `foo/index.html` exists (query kept), and with `spa: true` every missing path gets
+`index.html` except `/assets/*` and asset-looking extensions (`.js`, `.css`, `.map`, images, fonts, `.json`, `.txt`,
+`.xml`, media, `.pdf`), which stay 404.
 
 ## Managed Cloudflare Pages domains
 
