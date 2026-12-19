@@ -1,8 +1,8 @@
 import { existsSync, realpathSync } from "node:fs"
 import * as os from "node:os"
-import { dirname, relative, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { relative, resolve } from "node:path"
 import pkg from "../package.json" with { type: "json" }
+import { projectRegistryRuntimeRootResolve } from "./projectRegistryRuntimeRootResolve.js"
 
 type PackageMetadata = typeof pkg & {
   author?: string | { name?: string; url?: string }
@@ -24,7 +24,7 @@ function executableResolve(): { entrypoint: string; target?: string } {
 }
 
 function installationTypeResolve(executableTarget: string | undefined): string {
-  const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+  const packageRoot = projectRegistryRuntimeRootResolve(import.meta.url)
   if (existsSync(resolve(packageRoot, ".git"))) return "development checkout"
   if (executableTarget !== undefined && !relative(packageRoot, executableTarget).startsWith(".."))
     return "package installation"
