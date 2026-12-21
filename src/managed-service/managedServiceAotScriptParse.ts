@@ -49,26 +49,23 @@ export function managedServiceAotScriptParse(script: string): Result<ManagedServ
   const unsupported = bunTokens.find((token) => !inertTokenPattern.test(token))
   if (unsupported !== undefined) return invalid(`unsupported token ${unsupported}`)
 
+  // Bun only accepts --aot-program-file as the first argument; other Bun flags
+  // belong in BUN_OPTIONS (env). Arguments after the path are the program's own.
   const args = bunTokens.slice(1)
-  const flagIndexes = args.flatMap((token, position) =>
-    token === flag || token.startsWith(`${flag}=`) ? [position] : [],
-  )
-  if (flagIndexes.length !== 1) return invalid(`exactly one ${flag} is required`)
-
-  const position = flagIndexes[0]!
-  const token = args[position]!
-  const inline = token.startsWith(`${flag}=`)
-  const aotProgramFile = inline ? token.slice(flag.length + 1) : (args[position + 1] ?? "")
+  const first = args[0] ?? ""
+  const inline = first.startsWith(`${flag}=`)
+  if (first !== flag && !inline) return invalid(`${flag} must be the first argument after bun`)
+  if (args.slice(1).some((token) => token === flag || token.startsWith(`${flag}=`))) {
+    return invalid(`exactly one ${flag} is allowed`)
+  }
+  const aotProgramFile = inline ? first.slice(flag.length + 1) : (args[1] ?? "")
   if (!relativePathIsSafe(aotProgramFile)) {
     return invalid(`${flag} path ${aotProgramFile} must be a relative path inside the project`)
   }
   if (!/(^|\/)[^/]+\.aot$/.test(aotProgramFile)) return invalid(`${flag} path must end in .aot`)
 
-  const consumed = inline ? 1 : 2
-  const runtimeArgs = args.filter((_, argIndex) => argIndex < position || argIndex >= position + consumed)
   return createResult({
     ...(directory === undefined ? {} : { directory }),
     aotProgramFile,
-    runtimeArgs,
   })
 }

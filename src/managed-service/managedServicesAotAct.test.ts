@@ -15,7 +15,7 @@ import { managedServicesCreate } from "./managedServicesCreate.js"
 const actor: Actor = { subject: null, username: "leo", role: "own" }
 const directory = "/projects/semesterkur"
 
-const aotScript = "cd .preview && bun --no-env-file --aot-program-file aot/web.aot"
+const aotScript = "cd .preview && bun --aot-program-file aot/web.aot"
 
 function project() {
   return [

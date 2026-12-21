@@ -658,7 +658,7 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
   const hasHttp = booleans.has("--http")
 
   if (force && subject !== "regenerate" && subject !== "aot")
-    return createResultError(op, "Option --force is only valid with regenerate or aot rebuild.")
+    return createResultError(op, "Option --force is only valid with regenerate.")
   if (fix && !(subject === "zone" && action === "audit"))
     return createResultError(op, "Option --fix is only valid with zone audit.")
   if (subject === "zitadel") {
