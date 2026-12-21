@@ -111,15 +111,17 @@ an error, never a silent plain start. Scripts without `--aot-program-file` keep 
 as before.
 
 Before `svc start|restart` (and before the reconcile that can itself restart units),
-project-registry compiles the entry as the service user (`runuser`, umask 0002):
+project-registry compiles the entry as the service user (`runuser`, umask 0002). `svc start|restart`
+always compiles (it is the deploy path, and it ignores the freshness check below, so changes in any dist
+chunk are picked up); `svc stop|enable|disable` never compile:
 
 ```
 bun build --compile --aot --no-compile-runtime <BUN_AOT_COMPILE_ARGS> <entry> --outfile <path>.tmp
 ```
 
 The `.tmp` file is renamed over `<path>`, and `<path>.bun-revision` receives `bun --revision`.
-A binary is rebuilt when it is missing, when its stamp differs from the running Bun, or when
-the entry is newer than it. A compile failure aborts the action: the running process keeps
+`aot rebuild` (without `--force`) only compiles a binary that is stale: missing, stamped with a different
+Bun than the running one, or older than the entry. A compile failure aborts the action: the running process keeps
 serving, and the error is returned. Plain-`bun` services are never compiled.
 
 `.env.preview` (read as data, never evaluated; `KEY=value`, `#` comments, quotes) configures the compile:

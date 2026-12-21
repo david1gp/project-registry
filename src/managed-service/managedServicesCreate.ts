@@ -185,8 +185,10 @@ export function managedServicesCreate(options: ManagedServicesCreateOptions): Ma
       return createResultErrorCode(op, `${entry.unit}: pending rename`, "services.unavailable")
     // AOT previews compile before anything touches the unit: reconcile can itself
     // restart it, and a failed compile must leave the running process untouched.
+    // Always forced: start|restart is the deploy path, and a stamp/mtime check would
+    // miss changes in other dist chunks.
     if (action === "start" || action === "restart") {
-      const aotR = await aotPrepare(entry, false)
+      const aotR = await aotPrepare(entry, true)
       if (!aotR.success) return createResultErrorCode(op, aotR.errorMessage, "services.unavailable")
     }
     // The unit file must exist before systemd can act on it.

@@ -137,7 +137,8 @@ Managed services (dark-gated; the daemon needs PROJECT_REGISTRY_SERVICES_ENABLED
                               and restart the ones compiled; --force compiles even when fresh. Prints
                               'ok|skipped|failed <project> <service>: …'; exits 1 on any failure. Rules:
                               'bun run preview:start' runs a script 'cd <dir> && bun --aot-program-file <path>' (AOT flag first);
-                              the binary is compiled before svc start|restart, which never restarts on failure.
+                              svc start|restart always recompile the binary (never restart on failure); aot rebuild only
+                              compiles stale ones unless --force.
                               .env.preview keys: BUN_AOT_ENTRY (default dist/origin/server.js), BUN_AOT_ENTRY_<NAME>,
                               BUN_AOT_COMPILE_ARGS, BUN_AOT_COMPILE_ARGS_<NAME> (NAME = .aot basename, uppercase).
 

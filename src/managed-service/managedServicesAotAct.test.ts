@@ -97,6 +97,31 @@ describe("managedServicesCreate AOT previews", () => {
     expect(systemctlRestart(calls)).toBeGreaterThan(build)
   })
 
+  test("svc restart recompiles even a binary that looks fresh (other chunks may have changed)", async () => {
+    const { services, calls } = setup({
+      aotFiles: {
+        [`${directory}/.preview/aot/web.aot`]: { mtimeMs: 6000 },
+        [`${directory}/.preview/aot/web.aot.bun-revision`]: { mtimeMs: 6000, content: "1.3.1+abc" },
+      },
+    })
+    const result = await services.act(actor, "restart", { project: "semesterkur", service: "preview" })
+    expect(result.success).toBe(true)
+    expect(calls.some((call) => call.args.includes("build"))).toBe(true)
+    expect(systemctlRestart(calls)).toBeGreaterThan(calls.findIndex((call) => call.args.includes("build")))
+  })
+
+  test("svc start recompiles a fresh binary too", async () => {
+    const { services, calls } = setup({
+      aotFiles: {
+        [`${directory}/.preview/aot/web.aot`]: { mtimeMs: 6000 },
+        [`${directory}/.preview/aot/web.aot.bun-revision`]: { mtimeMs: 6000, content: "1.3.1+abc" },
+      },
+    })
+    const result = await services.act(actor, "start", { project: "semesterkur", service: "preview" })
+    expect(result.success).toBe(true)
+    expect(calls.some((call) => call.args.includes("build"))).toBe(true)
+  })
+
   test("a failed compile never touches the unit: no reconcile, no systemctl, the error is returned", async () => {
     const { services, calls } = setup({ buildExitCode: 1 })
     const result = await services.act(actor, "restart", { project: "semesterkur", service: "preview" })
