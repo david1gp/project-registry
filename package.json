@@ -1,6 +1,6 @@
 {
   "name": "@adaptive-ds/project-registry",
-  "version": "0.20.2",
+  "version": "0.21.0",
   "scripts": {
     "dev": "bun test --watch",
     "build": "bun run build:lib",
