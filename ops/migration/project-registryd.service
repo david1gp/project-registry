@@ -20,8 +20,8 @@ EnvironmentFile=/etc/project-registry/zitadel.env
 # by PROJECT_REGISTRY_CLOUDFLARE_CREDENTIALS_DIR. Do not add a global token
 # EnvironmentFile here; owner isolation is enforced by the daemon resolver.
 WorkingDirectory=/home/caddy/project-registry
-# bun-aot-run falls back to the JIT if compilation fails; BUN_AOT=0 disables AOT.
-ExecStart=/usr/local/bin/bun-aot-run --name project-registryd --out-dir /var/lib/project-registry/aot -- /home/caddy/project-registry/dist/daemon.js
+# Bun AOT program: compiled by registry-deploy (before restart) and by wonder1-aot-refresh after a Bun update.
+ExecStart=/usr/local/bin/bun --aot-program-file /var/lib/project-registry/aot/project-registryd.aot
 Restart=on-failure
 RestartSec=3
 UMask=0077
