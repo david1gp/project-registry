@@ -100,11 +100,13 @@ A preview may run a Bun AOT program instead of plain `bun`. The `preview:start`
 script must then have this shape (the `cd` prefix is optional, `exec` is allowed):
 
 ```json
-"preview:start": "cd .preview && bun --no-env-file --aot-program-file aot/web.aot"
+"preview:start": "cd .preview && bun --aot-program-file aot/web.aot"
 ```
 
-Only `cd <dir> && [exec] bun [args…] --aot-program-file <path> [args…]` is supported. The
-`<path>` must be relative, inside the project, and end in `.aot`. Any other AOT shape is
+Only `[cd <dir> &&] [exec] bun --aot-program-file <path> [program args…]` is supported. Bun
+requires `--aot-program-file` to be the first argument, so any other Bun flag fails at startup:
+put those in `BUN_OPTIONS` in `.env.preview` instead (the env file is the unit's environment, so
+Bun reads it at runtime). The `<path>` must be relative, inside the project, and end in `.aot`. Any other AOT shape is
 an error, never a silent plain start. Scripts without `--aot-program-file` keep running
 as before.
 
