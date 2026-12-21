@@ -198,4 +198,88 @@ describe("managedServicesCreate AOT previews", () => {
     const result = await services.aotRebuild(actor, { force: false })
     expect(result).toEqual({ success: true, data: [] })
   })
+
+  describe("declared AOT program of a service with its own command", () => {
+    const workerRoot = "/projects/archive"
+    function workerSetup(envContent: string | undefined) {
+      const calls: RunnerCall[] = []
+      const runner: DevProcessRunner = async (command, args) => {
+        calls.push({ command, args: [...args] })
+        if (args.includes("--revision")) return createResult({ exitCode: 0, stdout: "1.3.1+abc\n", stderr: "" })
+        if (command === "systemctl" && args[0] === "show")
+          return createResult({
+            exitCode: 0,
+            stdout: "ActiveState=active\nSubState=running\nUnitFileState=enabled\nMainPID=42\n",
+            stderr: "",
+          })
+        return createResult({ exitCode: 0, stdout: "", stderr: "" })
+      }
+      const services = managedServicesCreate({
+        config: managedServiceConfigFixture,
+        projectsRead: async () =>
+          createResult([
+            managedServiceProjectFixture("leo", "archive", [
+              {
+                id: "preview-worker",
+                port: undefined,
+                service: { autostart: true, command: "bash ops/worker/preview-native-run.bash" },
+              },
+            ]),
+          ]),
+        runner,
+        filesystem: managedServiceFilesystemFake(),
+        projectFilesystem: managedServiceProjectFilesystemFake({
+          archive: { packageJson: { scripts: {} }, files: [".preview", ".preview/dist", ".preview/dist/worker"] },
+        }),
+        logStreamer: () => ({ stdout: new Response("").body!, cancel: () => {} }),
+        aotFilesystem: aotFilesystem({
+          ...(envContent === undefined ? {} : { [`${workerRoot}/.env.preview`]: { mtimeMs: 1, content: envContent } }),
+          [`${workerRoot}/.preview/dist/worker/src/worker.ts`]: { mtimeMs: 5000 },
+        }),
+        aotRunAs: undefined,
+        clock: () => Date.UTC(2026, 11, 21),
+      })
+      return { services, calls }
+    }
+    const declared =
+      "BUN_AOT_PROGRAM_PREVIEW_WORKER=.preview/dist/worker/worker.aot\nBUN_AOT_ENTRY_WORKER=src/worker.ts\n"
+
+    test("aot rebuild lists, compiles in the program directory and restarts it", async () => {
+      const { services, calls } = workerSetup(declared)
+      const result = await services.aotRebuild(actor, { force: false })
+      expect(result.success && result.data[0]).toMatchObject({
+        project: "archive",
+        service: "preview-worker",
+        status: "ok",
+      })
+      const build = calls.find((call) => call.args.includes("build"))
+      expect(build?.args).toContain(`${workerRoot}/.preview/dist/worker`)
+      expect(build?.args).toContain("src/worker.ts")
+      expect(calls.some((call) => call.command === "systemctl" && call.args[0] === "restart")).toBe(true)
+    })
+
+    test("svc restart compiles it first", async () => {
+      const { services, calls } = workerSetup(declared)
+      const result = await services.act(actor, "restart", { project: "archive", service: "preview-worker" })
+      expect(result.success).toBe(true)
+      const build = calls.findIndex((call) => call.args.includes("build"))
+      expect(build).toBeGreaterThanOrEqual(0)
+      expect(calls.findIndex((call) => call.command === "systemctl")).toBeGreaterThan(build)
+    })
+
+    test("an undeclared command service is untouched", async () => {
+      const { services, calls } = workerSetup("BUN_AOT_ENTRY=x.ts\n")
+      expect(await services.aotRebuild(actor, { force: false })).toEqual({ success: true, data: [] })
+      expect(await services.act(actor, "restart", { project: "archive", service: "preview-worker" })).toMatchObject({
+        success: true,
+      })
+      expect(calls.some((call) => call.args.includes("build"))).toBe(false)
+    })
+
+    test("a declared path outside the project is rejected", async () => {
+      const { services } = workerSetup("BUN_AOT_PROGRAM_PREVIEW_WORKER=../x/worker.aot\n")
+      const result = await services.aotRebuild(actor, { force: false })
+      expect(result.success && result.data[0]?.status).toBe("failed")
+    })
+  })
 })

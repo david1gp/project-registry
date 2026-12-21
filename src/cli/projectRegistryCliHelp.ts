@@ -141,6 +141,8 @@ Managed services (dark-gated; the daemon needs PROJECT_REGISTRY_SERVICES_ENABLED
                               compiles stale ones unless --force.
                               .env.preview keys: BUN_AOT_ENTRY (default dist/origin/server.js), BUN_AOT_ENTRY_<NAME>,
                               BUN_AOT_COMPILE_ARGS, BUN_AOT_COMPILE_ARGS_<NAME> (NAME = .aot basename, uppercase).
+                              Other command services declare their program: BUN_AOT_PROGRAM_<SERVICE_ID>=<dir>/<file>.aot
+                              (relative to the project root; the compile runs in <dir>).
 
 Split-DNS rollback (local admin command, no daemon round-trip):
   tailscale split-dns rollback --state-file <path>

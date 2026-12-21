@@ -18,6 +18,7 @@ import { managedServiceAotFilesystemDefault } from "./managedServiceAotFilesyste
 import {
   type ManagedServiceAotPrepared,
   managedServiceAotCandidate,
+  managedServiceAotDeclarable,
   managedServiceAotPrepare,
 } from "./managedServiceAotPrepare.js"
 import { managedServiceAuditAppend } from "./managedServiceAuditAppend.js"
@@ -266,7 +267,9 @@ export function managedServicesCreate(options: ManagedServicesCreateOptions): Ma
           : managedServiceSelect(listed, input.project, undefined, true)
       if (!selectedR.success) return selectedR
       const results: ManagedServiceAotRebuildResult[] = []
-      for (const entry of selectedR.data.filter(managedServiceAotCandidate)) {
+      for (const entry of selectedR.data.filter(
+        (e) => managedServiceAotCandidate(e) || managedServiceAotDeclarable(e),
+      )) {
         const line = { project: entry.project, service: entry.serviceId }
         const preparedR = await aotPrepare(entry, input.force)
         if (!preparedR.success) {

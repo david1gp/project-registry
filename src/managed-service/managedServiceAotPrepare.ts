@@ -1,4 +1,4 @@
-import { isAbsolute, join, relative, resolve } from "node:path"
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { createResult, createResultErrorCode, type PromiseResult } from "#result"
 import type { DevProcessRunner } from "../dev/DevProcessRunner.js"
 import type { DevProjectFilesystem } from "../dev/DevProjectFilesystem.js"
@@ -38,6 +38,27 @@ export function managedServiceAotCandidate(entry: ManagedServiceEntry): boolean 
   return command.trim().split(/\s+/).join(" ") === `bun run ${managedServiceAotPreviewScript}`
 }
 
+/**
+ * A service with its own command (e.g. a bash wrapper that does preflight and
+ * then `exec bun --aot-program-file <file>`) can declare its AOT program in
+ * `.env.preview`: `BUN_AOT_PROGRAM_<SERVICE_ID>=<path>.aot`, relative to the project
+ * root (`<SERVICE_ID>`: uppercased, non-alphanumerics as `_`). The compile then runs in the
+ * program's directory; `BUN_AOT_ENTRY_<NAME>` is relative to that directory.
+ */
+export function managedServiceAotProgramEnvKey(serviceId: string): string {
+  return `BUN_AOT_PROGRAM_${serviceId.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`
+}
+
+/** Any service that runs a command and is not a container or scheduled job may declare an AOT program. */
+export function managedServiceAotDeclarable(entry: ManagedServiceEntry): boolean {
+  return (
+    entry.managed.command !== undefined &&
+    entry.managed.container === undefined &&
+    entry.managed.schedule === undefined &&
+    !managedServiceAotCandidate(entry)
+  )
+}
+
 function underRoot(root: string, candidate: string): boolean {
   const relationship = relative(root, candidate)
   return relationship === "" || (!relationship.startsWith("..") && !isAbsolute(relationship))
@@ -62,26 +83,49 @@ export async function managedServiceAotPrepare(
 ): PromiseResult<ManagedServiceAotPrepared> {
   const op = "managedServiceAotPrepare"
   const { entry } = options
-  if (!managedServiceAotCandidate(entry)) return createResult({ aot: false })
+  const candidate = managedServiceAotCandidate(entry)
+  if (!candidate && !managedServiceAotDeclarable(entry)) return createResult({ aot: false })
 
   const directoryR = await devProjectDirectoryResolve({
     projectsRoot: options.projectsRoot,
     project: entry.project,
     filesystem: options.projectFilesystem,
   })
-  if (!directoryR.success) return createResultErrorCode(op, directoryR.errorMessage, "services.unavailable")
+  if (!directoryR.success) {
+    return candidate
+      ? createResultErrorCode(op, directoryR.errorMessage, "services.unavailable")
+      : createResult({ aot: false })
+  }
   const root = directoryR.data
 
-  let manifest: unknown
+  let envContent: string | undefined
   try {
-    manifest = JSON.parse(await options.projectFilesystem.readFile(join(root, "package.json")))
+    envContent = await options.aotFilesystem.readFile(join(root, ".env.preview"))
   } catch {
-    return createResultErrorCode(op, `${entry.project}: package.json is unreadable`, "services.unavailable")
+    if (!candidate) return createResult({ aot: false })
+    return createResultErrorCode(op, `${entry.project}: .env.preview is unreadable`, "services.unavailable")
   }
-  const body = scriptBody(manifest)
-  if (body === undefined) return createResult({ aot: false })
+  const env = managedServiceAotEnvParse(envContent ?? "")
 
-  const scriptR = managedServiceAotScriptParse(body)
+  let scriptBodyText: string
+  if (candidate) {
+    let manifest: unknown
+    try {
+      manifest = JSON.parse(await options.projectFilesystem.readFile(join(root, "package.json")))
+    } catch {
+      return createResultErrorCode(op, `${entry.project}: package.json is unreadable`, "services.unavailable")
+    }
+    const body = scriptBody(manifest)
+    if (body === undefined) return createResult({ aot: false })
+    scriptBodyText = body
+  } else {
+    const declared = env[managedServiceAotProgramEnvKey(entry.serviceId)]?.trim()
+    if (declared === undefined || declared === "") return createResult({ aot: false })
+    const programDirectory = dirname(declared)
+    scriptBodyText = `${programDirectory === "." ? "" : `cd ${programDirectory} && `}bun --aot-program-file ${basename(declared)}`
+  }
+
+  const scriptR = managedServiceAotScriptParse(scriptBodyText)
   if (!scriptR.success) return createResultErrorCode(op, `${entry.project}: ${scriptR.errorMessage}`, "request.invalid")
   if (scriptR.data === undefined) return createResult({ aot: false })
   const script = scriptR.data
@@ -104,15 +148,9 @@ export async function managedServiceAotPrepare(
     directory = real
   }
 
-  let envContent: string | undefined
-  try {
-    envContent = await options.aotFilesystem.readFile(join(root, ".env.preview"))
-  } catch {
-    return createResultErrorCode(op, `${entry.project}: .env.preview is unreadable`, "services.unavailable")
-  }
   const settingsR = managedServiceAotSettingsResolve({
     aotProgramFile: script.aotProgramFile,
-    env: managedServiceAotEnvParse(envContent ?? ""),
+    env,
   })
   if (!settingsR.success)
     return createResultErrorCode(op, `${entry.project}: ${settingsR.errorMessage}`, "request.invalid")

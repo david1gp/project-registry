@@ -126,12 +126,12 @@ serving, and the error is returned. Plain-`bun` services are never compiled.
 
 `.env.preview` (read as data, never evaluated; `KEY=value`, `#` comments, quotes) configures the compile:
 
-| Key | Default | Meaning |
-| --- | --- | --- |
-| `BUN_AOT_ENTRY` | `dist/origin/server.js` | Source entry, relative to the `cd` directory |
-| `BUN_AOT_ENTRY_<NAME>` | falls back to `BUN_AOT_ENTRY` | Per-binary entry; wins over `BUN_AOT_ENTRY` |
-| `BUN_AOT_COMPILE_ARGS` | empty | Extra `bun build` flags, shell-split (quotes group words) |
-| `BUN_AOT_COMPILE_ARGS_<NAME>` | falls back to `BUN_AOT_COMPILE_ARGS` | Replaces the shared flags for that binary |
+| Key                           | Default                              | Meaning                                                   |
+| ----------------------------- | ------------------------------------ | --------------------------------------------------------- |
+| `BUN_AOT_ENTRY`               | `dist/origin/server.js`              | Source entry, relative to the `cd` directory              |
+| `BUN_AOT_ENTRY_<NAME>`        | falls back to `BUN_AOT_ENTRY`        | Per-binary entry; wins over `BUN_AOT_ENTRY`               |
+| `BUN_AOT_COMPILE_ARGS`        | empty                                | Extra `bun build` flags, shell-split (quotes group words) |
+| `BUN_AOT_COMPILE_ARGS_<NAME>` | falls back to `BUN_AOT_COMPILE_ARGS` | Replaces the shared flags for that binary                 |
 
 `<NAME>` is the `.aot` basename without `.aot`, uppercased, with every non-alphanumeric
 character as `_` (`aot/web.aot` → `WEB`, `aot/my-worker.aot` → `MY_WORKER`). Example with an entry override:
@@ -140,6 +140,18 @@ character as `_` (`aot/web.aot` → `WEB`, `aot/my-worker.aot` → `MY_WORKER`).
 BUN_AOT_ENTRY=src/server.ts
 BUN_AOT_COMPILE_ARGS=--aot-allow-code-from-disk
 ```
+
+A service with its own command (e.g. `bash ops/worker/run.bash`, which does preflight and then
+`exec bun --aot-program-file worker.aot` in some directory) declares its AOT program in `.env.preview`:
+
+```ini
+BUN_AOT_PROGRAM_PREVIEW_WORKER=.preview/dist/worker/worker.aot   # <SERVICE_ID> uppercased, non-alphanumerics as _
+BUN_AOT_ENTRY_WORKER=src/archive/worker/entry.ts                 # relative to the program's directory
+```
+
+The path is relative to the project root, must end in `.aot`, and the compile runs in its directory (like
+`cd <dir> &&`). The service is then compiled on `svc start|restart` and listed by `aot rebuild` exactly like a
+`preview:start` AOT preview; the wrapper script itself is never parsed.
 
 After a Bun upgrade on the host, refresh every AOT preview:
 
