@@ -5,12 +5,21 @@ import type { DevProcessRunner } from "../dev/DevProcessRunner.js"
 import type { DevProjectFilesystem } from "../dev/DevProjectFilesystem.js"
 import type { Project } from "../project/Project.js"
 import type { ManagedServiceAction } from "./ManagedServiceAction.js"
+import type { ManagedServiceAotFilesystem } from "./ManagedServiceAotFilesystem.js"
+import type { ManagedServiceAotRebuildResult } from "./ManagedServiceAotRebuildResult.js"
+import type { ManagedServiceAotRunAs } from "./ManagedServiceAotRunAs.js"
 import type { ManagedServiceConfig } from "./ManagedServiceConfig.js"
 import type { ManagedServiceEntry } from "./ManagedServiceEntry.js"
 import type { ManagedServiceFilesystem } from "./ManagedServiceFilesystem.js"
 import type { ManagedServiceLogStreamer } from "./ManagedServiceLogStreamer.js"
 import type { ManagedServiceStatus } from "./ManagedServiceStatus.js"
 import type { ManagedServices, ManagedServiceTarget } from "./ManagedServices.js"
+import { managedServiceAotFilesystemDefault } from "./managedServiceAotFilesystemDefault.js"
+import {
+  type ManagedServiceAotPrepared,
+  managedServiceAotCandidate,
+  managedServiceAotPrepare,
+} from "./managedServiceAotPrepare.js"
 import { managedServiceAuditAppend } from "./managedServiceAuditAppend.js"
 import { managedServiceAuthorize } from "./managedServiceAuthorize.js"
 import { managedServiceEntriesList } from "./managedServiceEntriesList.js"
@@ -30,6 +39,13 @@ export type ManagedServicesCreateOptions = {
   logStreamer: ManagedServiceLogStreamer
   clock?: () => number
   logger?: (message: string) => void
+  /** AOT compile reads; defaults to the real filesystem. */
+  aotFilesystem?: ManagedServiceAotFilesystem
+  /**
+   * Identity AOT compiles run as. Defaults to the configured service user when
+   * the daemon runs as root (the unit's identity); undefined runs as the daemon user.
+   */
+  aotRunAs?: ManagedServiceAotRunAs | undefined
 }
 
 /**
@@ -40,6 +56,18 @@ export type ManagedServicesCreateOptions = {
 export function managedServicesCreate(options: ManagedServicesCreateOptions): ManagedServices {
   const { config, runner } = options
   const clock = options.clock ?? Date.now
+  const aotFilesystem = options.aotFilesystem ?? managedServiceAotFilesystemDefault()
+  const aotRunAs: ManagedServiceAotRunAs | undefined =
+    options.aotRunAs !== undefined
+      ? options.aotRunAs
+      : process.getuid?.() === 0
+        ? {
+            user: config.user,
+            group: config.group,
+            homeDirectory: config.homeDirectory,
+            pathValue: config.pathValue,
+          }
+        : undefined
   let running: Promise<Result<ManagedServiceReconcileSummary>> | undefined
   let pending: Promise<Result<ManagedServiceReconcileSummary>> | undefined
   let pendingStartup = false
@@ -129,6 +157,18 @@ export function managedServicesCreate(options: ManagedServicesCreateOptions): Ma
     }
   }
 
+  function aotPrepare(entry: ManagedServiceEntry, force: boolean): PromiseResult<ManagedServiceAotPrepared> {
+    return managedServiceAotPrepare({
+      entry,
+      projectsRoot: config.projectsRoot,
+      projectFilesystem: options.projectFilesystem,
+      aotFilesystem,
+      runner,
+      ...(aotRunAs === undefined ? {} : { runAs: aotRunAs }),
+      force,
+    })
+  }
+
   async function act(
     actor: Actor,
     action: ManagedServiceAction,
@@ -143,6 +183,12 @@ export function managedServicesCreate(options: ManagedServicesCreateOptions): Ma
     const pendingRename = entry.unit !== selectedR.data[0]!.unit
     if (pendingRename && (action === "start" || action === "restart" || action === "enable"))
       return createResultErrorCode(op, `${entry.unit}: pending rename`, "services.unavailable")
+    // AOT previews compile before anything touches the unit: reconcile can itself
+    // restart it, and a failed compile must leave the running process untouched.
+    if (action === "start" || action === "restart") {
+      const aotR = await aotPrepare(entry, false)
+      if (!aotR.success) return createResultErrorCode(op, aotR.errorMessage, "services.unavailable")
+    }
     // The unit file must exist before systemd can act on it.
     const reconcileR = await reconcile()
     if (!reconcileR.success) return reconcileR
@@ -203,6 +249,46 @@ export function managedServicesCreate(options: ManagedServicesCreateOptions): Ma
       if (!resolved.success) return resolved
       const spawned = options.logStreamer(managedServiceLogsArgs(resolved.data.unit, lines, follow))
       return createResult({ stream: spawned.stdout, cancel: spawned.cancel })
+    },
+    async aotRebuild(actor, input) {
+      const op = "managedServicesAotRebuild"
+      if (!config.enabled) return disabled(op)
+      const authorizationR = managedServiceAuthorize(actor, config.allowedUsers)
+      if (!authorizationR.success) return authorizationR
+      const projectsR = await options.projectsRead()
+      if (!projectsR.success) return projectsR
+      const listed = managedServiceEntriesList(projectsR.data)
+      const selectedR =
+        input.project === undefined
+          ? createResult(listed.entries)
+          : managedServiceSelect(listed, input.project, undefined, true)
+      if (!selectedR.success) return selectedR
+      const results: ManagedServiceAotRebuildResult[] = []
+      for (const entry of selectedR.data.filter(managedServiceAotCandidate)) {
+        const line = { project: entry.project, service: entry.serviceId }
+        const preparedR = await aotPrepare(entry, input.force)
+        if (!preparedR.success) {
+          results.push({ ...line, status: "failed", detail: preparedR.errorMessage })
+          continue
+        }
+        const prepared = preparedR.data
+        if (!prepared.aot) continue
+        if (prepared.status === "skipped") {
+          results.push({ ...line, status: "skipped", detail: `up to date (${prepared.output})` })
+          continue
+        }
+        const restartR = await act(actor, "restart", { project: entry.project, service: entry.serviceId })
+        results.push(
+          restartR.success
+            ? { ...line, status: "ok", detail: `compiled ${prepared.output} and restarted` }
+            : {
+                ...line,
+                status: "failed",
+                detail: `compiled ${prepared.output}; restart failed: ${restartR.errorMessage}`,
+              },
+        )
+      }
+      return createResult(results)
     },
     lastReconcile: () => last,
   }
