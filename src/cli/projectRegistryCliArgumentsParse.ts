@@ -559,7 +559,12 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
   if (verbose) return createResultError(op, "Option --verbose requires --version or -V.")
   if (positionals.length === 0) return createResultError(op, "A command is required.")
   if (apply && positionals[0] !== "perms") return createResultError(op, "Option --apply is only valid for perms.")
-  if (all && positionals[0] !== "perms" && !(positionals[0] === "dev" && positionals[1] === "down"))
+  if (
+    all &&
+    positionals[0] !== "perms" &&
+    positionals[0] !== "aot" &&
+    !(positionals[0] === "dev" && positionals[1] === "down")
+  )
     return createResultError(op, "Option --all is only valid for perms or dev down.")
   if (
     devDirectory !== undefined &&
@@ -652,7 +657,8 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
   const hasStateOptions = stateFile !== undefined || stateDir !== undefined
   const hasHttp = booleans.has("--http")
 
-  if (force && subject !== "regenerate") return createResultError(op, "Option --force is only valid with regenerate.")
+  if (force && subject !== "regenerate" && subject !== "aot")
+    return createResultError(op, "Option --force is only valid with regenerate or aot rebuild.")
   if (fix && !(subject === "zone" && action === "audit"))
     return createResultError(op, "Option --fix is only valid with zone audit.")
   if (subject === "zitadel") {
@@ -1007,6 +1013,37 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
         name: value,
         ...(service === undefined ? {} : { service }),
         ...(owner === undefined ? {} : { owner }),
+      },
+      json,
+      socket,
+    })
+  }
+  if (subject === "aot") {
+    if (action !== "rebuild" || extra.length > 0) {
+      return createResultError(op, "Usage: project-registry aot rebuild [<project>] [--all] [--force].")
+    }
+    if ((value === undefined) === !all) {
+      return createResultError(
+        op,
+        "Usage: project-registry aot rebuild [<project>] [--all] [--force] (pass a project or --all).",
+      )
+    }
+    if (
+      service !== undefined ||
+      hasCaddyOptions ||
+      hasDevCommandOptions ||
+      hasManagedOptions ||
+      devRoot !== undefined
+    ) {
+      return createResultError(op, "aot rebuild only accepts <project>, --all, --force, and --json.")
+    }
+    if (value !== undefined && !projectNamePattern.test(value)) return projectNameError(op)
+    return createResult({
+      command: {
+        kind: "aot-rebuild",
+        ...(value === undefined ? {} : { name: value }),
+        ...(all ? { all: true } : {}),
+        ...(force ? { force: true } : {}),
       },
       json,
       socket,

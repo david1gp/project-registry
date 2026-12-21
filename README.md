@@ -94,6 +94,59 @@ ranges and lingering. Images live in its store
 start|stop|restart|logs` work like for every other managed service. See
 `docs/20261121_container_services.md`.
 
+### Bun AOT previews
+
+A preview may run a Bun AOT program instead of plain `bun`. The `preview:start`
+script must then have this shape (the `cd` prefix is optional, `exec` is allowed):
+
+```json
+"preview:start": "cd .preview && bun --no-env-file --aot-program-file aot/web.aot"
+```
+
+Only `cd <dir> && [exec] bun [args…] --aot-program-file <path> [args…]` is supported. The
+`<path>` must be relative, inside the project, and end in `.aot`. Any other AOT shape is
+an error, never a silent plain start. Scripts without `--aot-program-file` keep running
+as before.
+
+Before `svc start|restart` (and before the reconcile that can itself restart units),
+project-registry compiles the entry as the service user (`runuser`, umask 0002):
+
+```
+bun build --compile --aot --no-compile-runtime <BUN_AOT_COMPILE_ARGS> <entry> --outfile <path>.tmp
+```
+
+The `.tmp` file is renamed over `<path>`, and `<path>.bun-revision` receives `bun --revision`.
+A binary is rebuilt when it is missing, when its stamp differs from the running Bun, or when
+the entry is newer than it. A compile failure aborts the action: the running process keeps
+serving, and the error is returned. Plain-`bun` services are never compiled.
+
+`.env.preview` (read as data, never evaluated; `KEY=value`, `#` comments, quotes) configures the compile:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `BUN_AOT_ENTRY` | `dist/origin/server.js` | Source entry, relative to the `cd` directory |
+| `BUN_AOT_ENTRY_<NAME>` | falls back to `BUN_AOT_ENTRY` | Per-binary entry; wins over `BUN_AOT_ENTRY` |
+| `BUN_AOT_COMPILE_ARGS` | empty | Extra `bun build` flags, shell-split (quotes group words) |
+| `BUN_AOT_COMPILE_ARGS_<NAME>` | falls back to `BUN_AOT_COMPILE_ARGS` | Replaces the shared flags for that binary |
+
+`<NAME>` is the `.aot` basename without `.aot`, uppercased, with every non-alphanumeric
+character as `_` (`aot/web.aot` → `WEB`, `aot/my-worker.aot` → `MY_WORKER`). Example with an entry override:
+
+```ini
+BUN_AOT_ENTRY=src/server.ts
+BUN_AOT_COMPILE_ARGS=--aot-allow-code-from-disk
+```
+
+After a Bun upgrade on the host, refresh every AOT preview:
+
+```bash
+project-registry aot rebuild --all          # or: project-registry aot rebuild <project> [--force]
+```
+
+Each service prints one line: `ok` (compiled and restarted), `skipped` (already fresh), or
+`failed` (with the reason). The command exits 1 when any line failed; `--force` compiles even
+fresh binaries. Plain-`bun` previews are not listed.
+
 ## Asynchronous history backup
 
 With `PROJECT_REGISTRY_GIT_PUSH=true`, daemon mutations commit locally and return

@@ -4468,9 +4468,13 @@ describe("managed service routes", () => {
     mainPid: 42,
   }
 
-  function servicesFake(calls: string[]): Pick<ManagedServices, "enabled" | "status" | "act" | "logs"> {
+  function servicesFake(calls: string[]): Pick<ManagedServices, "enabled" | "status" | "act" | "logs" | "aotRebuild"> {
     return {
       enabled: true,
+      aotRebuild: async (actor, input) => {
+        calls.push(`aot-rebuild ${actor.username} ${input.project ?? "-"} ${input.force}`)
+        return createResult([{ project: "archive", service: "web", status: "skipped", detail: "up to date" }])
+      },
       status: async (actor, target) => {
         calls.push(`status ${actor.username} ${target.project} ${target.service ?? "-"}`)
         return createResult([status])

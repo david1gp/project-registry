@@ -97,7 +97,7 @@ type ApiHandlerOptions = {
     clock?: () => number
     wait?: (ms: number) => Promise<void>
   }
-  managedServices?: Pick<ManagedServices, "enabled" | "status" | "act" | "logs">
+  managedServices?: Pick<ManagedServices, "enabled" | "status" | "act" | "logs" | "aotRebuild">
   projectAccessLogSource?: ProjectAccessLogSource
   projectStaticAclRepair?: typeof projectStaticAclRepair
   routeCheckProbe?: typeof routeCheckProbe
@@ -145,6 +145,7 @@ type ApiRoute =
   | { kind: "dev-up"; legacy: false; owner: string }
   | { kind: "dev-down"; legacy: false; owner: string; name: string }
   | { kind: "managed-service"; legacy: false; name: string; verb: "status" | "logs" | ManagedServiceActionName }
+  | { kind: "managed-aot-rebuild"; legacy: false }
   | { kind: "zone-audit"; legacy: false; zone: string }
 
 type ManagedServiceActionName = "start" | "stop" | "restart" | "enable" | "disable"
@@ -322,6 +323,8 @@ function routeParse(path: string, method: string): ApiRoute | undefined {
     const verb = managedService[2] as "status" | "logs" | ManagedServiceActionName
     return { kind: "managed-service", legacy: false, name, verb }
   }
+
+  if (path === "/api/v1/aot/rebuild") return { kind: "managed-aot-rebuild", legacy: false }
 
   const versionedDevDown = path.match(/^\/api\/v1\/users\/([^/]+)\/dev\/([^/]+)$/)
   if (versionedDevDown !== null) {
@@ -529,7 +532,8 @@ function routeRequiresProjectAccess(route: ApiRoute): boolean {
     route.kind === "dev-ls" ||
     route.kind === "dev-up" ||
     route.kind === "dev-down" ||
-    route.kind === "managed-service"
+    route.kind === "managed-service" ||
+    route.kind === "managed-aot-rebuild"
   )
 }
 
@@ -654,6 +658,7 @@ function routeMethods(route: ApiRoute): readonly string[] {
   if (route.kind === "dev-up") return ["POST"]
   if (route.kind === "dev-down") return ["DELETE"]
   if (route.kind === "managed-service") return route.verb === "status" || route.verb === "logs" ? ["GET"] : ["POST"]
+  if (route.kind === "managed-aot-rebuild") return ["POST"]
   if (route.kind === "regenerate") return ["POST"]
   if (route.kind === "zone-audit") return ["GET", "POST"]
   return ["GET"]
@@ -1469,6 +1474,52 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
         : createResultErrorCode("projectRegistryApiManagedService", "Unknown action.", "request.invalid")
       if (!actionR.success) return resultErrorResponse(actionR, false, "projects")
       return successResponse({ service: actionR.data })
+    }
+
+    if (route.kind === "managed-aot-rebuild") {
+      // Socket-only, same gate as the svc verbs: AOT compiles run as the service user.
+      if (context.transport !== "unix") {
+        return errorResponse(
+          { code: "api.not-found", message: "The route was not found.", op: "projectRegistryApiHandle", status: 404 },
+          false,
+        )
+      }
+      const services = options.managedServices
+      if (services === undefined || !services.enabled) {
+        return errorResponse(
+          {
+            code: "services.disabled",
+            message: "Managed services are disabled.",
+            op: "projectRegistryApiManagedServiceGate",
+            status: 409,
+            hint: "Set PROJECT_REGISTRY_SERVICES_ENABLED=true on the daemon and restart it, then retry.",
+          },
+          false,
+        )
+      }
+      const actorR = await resolvedAccess.actorResolve()
+      if (!actorR.success) return resultErrorResponse(actorR, false, "projects")
+      const body = await requestBodyJson(request, false)
+      if (body instanceof Response) return body
+      const input = recordValue(body) ?? {}
+      const project = input.project
+      if (project !== undefined && (typeof project !== "string" || !projectNamePattern.test(project))) {
+        return errorResponse(
+          {
+            code: "request.invalid",
+            message: "Project name is invalid.",
+            op: "projectRegistryApiAotRebuild",
+            status: 400,
+          },
+          false,
+        )
+      }
+      const rebuildR = await services.aotRebuild(actorR.data, {
+        ...(project === undefined ? {} : { project }),
+        force: input.force === true,
+      })
+      if (!rebuildR.success) return resultErrorResponse(rebuildR, false, "projects")
+      return successResponse({ results: rebuildR.data })
     }
 
     if (route.kind === "dev-ls" || route.kind === "dev-up" || route.kind === "dev-down") {

@@ -22,6 +22,7 @@ import type { ProjectRegistryCliCaddyOptions } from "./ProjectRegistryCliCaddyOp
 import type { ProjectRegistryCliFetch } from "./ProjectRegistryCliFetch.js"
 import type { ProjectRegistryCliInvocation } from "./ProjectRegistryCliInvocation.js"
 import { projectCliServiceRows } from "./projectCliServiceRows.js"
+import { projectRegistryCliAotRebuildRender } from "./projectRegistryCliAotRebuildRender.js"
 import { projectRegistryCliArgumentsParse } from "./projectRegistryCliArgumentsParse.js"
 import { projectRegistryCliHelp } from "./projectRegistryCliHelp.js"
 import { projectRegistryCliOutputFormat } from "./projectRegistryCliOutputFormat.js"
@@ -887,6 +888,32 @@ export async function projectRegistryCliRun(args: readonly string[], options: Cl
       return 1
     }
     return 0
+  }
+  if (invocation.command.kind === "aot-rebuild") {
+    const command = invocation.command
+    const responseR = await projectRegistryCliRequest(
+      socketR.data,
+      "/api/v1/aot/rebuild",
+      {
+        method: "POST",
+        body: {
+          ...(command.name === undefined ? {} : { project: command.name }),
+          ...(command.force === true ? { force: true } : {}),
+        },
+      },
+      options.requestFetch ?? fetch,
+    )
+    if (!responseR.success) {
+      errorWrite(responseR, invocation.json, writeError)
+      return 1
+    }
+    const renderR = projectRegistryCliAotRebuildRender(responseR.data)
+    if (!renderR.success) {
+      errorWrite(renderR, invocation.json, writeError)
+      return 1
+    }
+    writeOut(invocation.json ? `${JSON.stringify({ success: true, data: responseR.data })}\n` : renderR.data.text)
+    return renderR.data.failed ? 1 : 0
   }
   const stdin =
     invocation.command.kind === "user-cloudflare-token-set" ? (options.stdin ?? Bun.stdin.stream()) : undefined

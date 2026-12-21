@@ -43,6 +43,7 @@ Commands:
   dev ls
   svc status|start|stop|restart|enable|disable <project> [--service <id>]
   svc logs <project> [--service <id>] [-n <lines>] [-f]
+  aot rebuild [<project>] [--all] [--force]
 
 Project create/edit options:
   --port <port>              Upstream port (create allocates one when omitted)
@@ -131,6 +132,14 @@ Managed services (dark-gated; the daemon needs PROJECT_REGISTRY_SERVICES_ENABLED
                               Mutating actions are recorded in the managed-service audit log
   svc logs <project> [--service <id>] [-n <lines>] [-f]
                               journalctl output (default 100 lines, max 10000); -f follows
+  aot rebuild [<project>] [--all] [--force]
+                              Compile stale AOT preview binaries (preview:start with --aot-program-file)
+                              and restart the ones compiled; --force compiles even when fresh. Prints
+                              'ok|skipped|failed <project> <service>: …'; exits 1 on any failure. Rules:
+                              'bun run preview:start' runs a script 'cd <dir> && bun … --aot-program-file <path>';
+                              the binary is compiled before svc start|restart, which never restarts on failure.
+                              .env.preview keys: BUN_AOT_ENTRY (default dist/origin/server.js), BUN_AOT_ENTRY_<NAME>,
+                              BUN_AOT_COMPILE_ARGS, BUN_AOT_COMPILE_ARGS_<NAME> (NAME = .aot basename, uppercase).
 
 Split-DNS rollback (local admin command, no daemon round-trip):
   tailscale split-dns rollback --state-file <path>

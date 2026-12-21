@@ -80,6 +80,7 @@ export type ProjectRegistryCliInvocation = {
     | { kind: "docs-local"; path: string; http: boolean; owner?: string }
     | { kind: "config"; selector?: string }
     | { kind: "regenerate"; force?: boolean }
+    | { kind: "aot-rebuild"; name?: string; all?: true; force?: true }
     | { kind: "status" }
     | { kind: "zone-audit"; zone: string; fix: boolean }
     | { kind: "tailscale-split-dns-rollback"; owner?: string; stateFile?: string; stateDir?: string }
