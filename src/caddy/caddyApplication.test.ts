@@ -555,7 +555,9 @@ describe("caddyAdminLoad", () => {
 
 describe("caddyProcessRun", () => {
   test("terminates and reaps a process at its timeout", async () => {
-    const result = await caddyProcessRun("bun", ["-e", "await new Promise(() => undefined)"], "", { timeoutMs: 10 })
+    // A pending timer keeps the process alive on every Bun version. An unsettled top-level
+    // await lets newer Bun detect the hang and exit 13 before the timeout.
+    const result = await caddyProcessRun("bun", ["-e", "setInterval(() => undefined, 1000)"], "", { timeoutMs: 10 })
 
     expect(result).toEqual({ success: false, op: "caddyProcessRun", errorMessage: "Caddy process execution timed out" })
   })
