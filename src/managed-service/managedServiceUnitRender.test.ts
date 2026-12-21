@@ -69,6 +69,15 @@ describe("managedServiceUnitRender", () => {
     )
   })
 
+  test("optional stop settings are rendered without changing defaults", () => {
+    const base = managedServiceUnitRender(spec)
+    const configured = managedServiceUnitRender({ ...spec, killMode: "mixed", timeoutStopSec: 40 })
+    expect(base.success && base.data).not.toContain("KillMode=")
+    expect(base.success && base.data).not.toContain("TimeoutStopSec=")
+    expect(configured.success && configured.data).toContain("KillMode=mixed\nTimeoutStopSec=40\n")
+    expect(managedServiceUnitRender({ ...spec, timeoutStopSec: 0 }).success).toBe(false)
+  })
+
   test("a SIGTERM stop is clean so stopping never leaves a failed unit, while crashes still restart", () => {
     const result = managedServiceUnitRender(spec)
     expect(result.success).toBe(true)

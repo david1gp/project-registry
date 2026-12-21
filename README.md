@@ -61,6 +61,14 @@ to stop it; `--all` stops all your leases for that project. If the selected
 checkout has no lease, a single remaining lease is stopped; multiple leases require
 a directory or `--all`.
 
+### Managed service stop settings
+
+The managed service `service` object optionally accepts `killMode` (`control-group`,
+`mixed`, or `process`) and `timeoutStopSec` (integer seconds, 1–86400). When
+omitted, existing systemd, Convex, and container defaults remain unchanged.
+Explicit values override the corresponding built-in settings. Changes to stop
+settings reload systemd without restarting a running service.
+
 ### Rootless container services
 
 A managed service can run a rootless Podman container as the service user

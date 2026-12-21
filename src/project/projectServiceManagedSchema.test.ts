@@ -4,6 +4,17 @@ import { projectCanonicalSchema } from "./projectCanonicalSchema.js"
 import { projectServiceManagedSchema } from "./projectServiceManagedSchema.js"
 
 describe("projectServiceManagedSchema", () => {
+  test("validates optional systemd stop settings", () => {
+    for (const killMode of ["control-group", "mixed", "process"]) {
+      expect(a.safeParse(projectServiceManagedSchema, { autostart: true, killMode, timeoutStopSec: 40 }).success).toBe(
+        true,
+      )
+    }
+    for (const timeoutStopSec of [0, -1, 1.5, 86401, "40"]) {
+      expect(a.safeParse(projectServiceManagedSchema, { autostart: true, timeoutStopSec }).success).toBe(false)
+    }
+    expect(a.safeParse(projectServiceManagedSchema, { autostart: true, killMode: "none" }).success).toBe(false)
+  })
   test("validates schedules, defaults persistence and rejects unit injection and containers", () => {
     const parsed = a.safeParse(projectServiceManagedSchema, {
       autostart: true,

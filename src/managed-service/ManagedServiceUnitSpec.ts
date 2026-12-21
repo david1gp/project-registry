@@ -22,5 +22,7 @@ export type ManagedServiceUnitSpec = {
   args: readonly string[]
   /** Rootless container service: `command`/`args` are a `podman run …` invocation. */
   container?: ManagedServiceContainerSpec
+  killMode?: "control-group" | "mixed" | "process"
+  timeoutStopSec?: number
   schedule?: ProjectServiceSchedule
 }

@@ -43,6 +43,15 @@ export function managedServiceUnitRender(spec: ManagedServiceUnitSpec): Result<s
   if (spec.port !== undefined && (!Number.isInteger(spec.port) || spec.port < 1 || spec.port > 65535)) {
     return createResultError(op, "service port is invalid")
   }
+  if (spec.killMode !== undefined && !["control-group", "mixed", "process"].includes(spec.killMode)) {
+    return createResultError(op, "service kill mode is invalid")
+  }
+  if (
+    spec.timeoutStopSec !== undefined &&
+    (!Number.isInteger(spec.timeoutStopSec) || spec.timeoutStopSec < 1 || spec.timeoutStopSec > 86400)
+  ) {
+    return createResultError(op, "service stop timeout is invalid")
+  }
   for (const path of [spec.homeDirectory, spec.projectsRoot, spec.workingDirectory]) {
     if (!absolutePathIsSafe(path)) return createResultError(op, `path ${path} is invalid`)
   }
@@ -131,9 +140,19 @@ export function managedServiceUnitRender(spec: ManagedServiceUnitSpec): Result<s
     // A systemd stop sends SIGTERM and bun exits 143 on it. Both are a
     // clean stop, never a failure; real crashes still restart above.
     "SuccessExitStatus=143 SIGTERM",
-    ...(convexNative ? ["KillSignal=SIGINT", "TimeoutStopSec=120"] : []),
+    ...(convexNative
+      ? ["KillSignal=SIGINT", ...(spec.timeoutStopSec === undefined ? ["TimeoutStopSec=120"] : [])]
+      : []),
     `Slice=${spec.slice}`,
-    ...(container === undefined ? [] : ["Delegate=yes", "KillMode=mixed", "TimeoutStopSec=60"]),
+    ...(container === undefined
+      ? []
+      : [
+          "Delegate=yes",
+          ...(spec.killMode === undefined ? ["KillMode=mixed"] : []),
+          ...(spec.timeoutStopSec === undefined ? ["TimeoutStopSec=60"] : []),
+        ]),
+    ...(spec.killMode === undefined ? [] : [`KillMode=${spec.killMode}`]),
+    ...(spec.timeoutStopSec === undefined ? [] : [`TimeoutStopSec=${spec.timeoutStopSec}`]),
     ...(container === undefined ? ["NoNewPrivileges=yes"] : []),
     "ProtectSystem=strict",
     "ProtectHome=tmpfs",

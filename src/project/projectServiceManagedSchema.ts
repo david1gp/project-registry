@@ -37,6 +37,8 @@ export const projectServiceManagedSchema = a.pipe(
         ),
       ),
     ),
+    killMode: a.optional(a.picklist(["control-group", "mixed", "process"])),
+    timeoutStopSec: a.optional(a.pipe(a.number(), a.integer(), a.minValue(1), a.maxValue(86400))),
     container: a.optional(a.picklist(projectServiceManagedContainers)),
     schedule: a.optional(projectServiceScheduleSchema),
     autostart: a.boolean(),

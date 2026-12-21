@@ -161,6 +161,8 @@ export async function managedServiceReconcile(
       args: commandR.data.args,
       ...(container === undefined ? {} : { container }),
       ...(entry.managed.schedule === undefined ? {} : { schedule: entry.managed.schedule }),
+      ...(entry.managed.killMode === undefined ? {} : { killMode: entry.managed.killMode }),
+      ...(entry.managed.timeoutStopSec === undefined ? {} : { timeoutStopSec: entry.managed.timeoutStopSec }),
     })
     if (!renderR.success) {
       summary.failures.push(`${entry.unit}: ${renderR.errorMessage}`)
@@ -200,7 +202,8 @@ export async function managedServiceReconcile(
       } else {
         // These systemd stop properties take effect after daemon-reload; avoid
         // disrupting a running service solely to apply them.
-        const withoutStopSettings = (value: string) => value.replace(/^(?:KillSignal|TimeoutStopSec)=.*\n/gm, "")
+        const withoutStopSettings = (value: string) =>
+          value.replace(/^(?:KillSignal|KillMode|TimeoutStopSec)=.*\n/gm, "")
         if (current !== undefined && withoutStopSettings(current) === withoutStopSettings(renderR.data)) {
           stopSettingsOnly.add(entry.unit)
         }

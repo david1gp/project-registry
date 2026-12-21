@@ -196,7 +196,7 @@ describe("managedServiceReconcile", () => {
     const original = filesystem.files.get(archiveUnit)!
     filesystem.files.set(
       archiveUnit,
-      original.replace("[Service]\n", "[Service]\nKillSignal=SIGINT\nTimeoutStopSec=120\n"),
+      original.replace("[Service]\n", "[Service]\nKillSignal=SIGINT\nKillMode=mixed\nTimeoutStopSec=120\n"),
     )
     const calls: RunnerCall[] = []
     await managedServiceReconcile({ ...options, runner: managedServiceRunnerFake(calls) })
@@ -380,7 +380,13 @@ describe("managedServiceReconcile", () => {
           {
             id: "web",
             port: 4310,
-            service: { autostart: true, command: "bun run preview:start", envFile: ".env.preview" },
+            service: {
+              autostart: true,
+              command: "bun run preview:start",
+              envFile: ".env.preview",
+              killMode: "mixed",
+              timeoutStopSec: 40,
+            },
           },
         ]),
       ],
@@ -392,6 +398,7 @@ describe("managedServiceReconcile", () => {
     const unit = filesystem.files.get(archiveUnit) ?? ""
     expect(unit).toContain("ExecStart=/usr/bin/env bun run preview:start")
     expect(unit).toContain("EnvironmentFile=-/projects/archive/.env.preview")
+    expect(unit).toContain("KillMode=mixed\nTimeoutStopSec=40\n")
     expect(unit).toContain("Environment=PORT=4310")
     expect(systemctlCalls(calls)).toEqual([
       "systemctl daemon-reload",
