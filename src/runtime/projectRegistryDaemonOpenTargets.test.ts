@@ -433,3 +433,36 @@ test("target construction inherits global OIDC and binary but uses each target's
     })
   }
 })
+
+test("private target re-reads its baseline on each reconcile so a post-open apps.pki edit is not dropped", async () => {
+  const root = await mkdtemp(join(tmpdir(), "registry-target-baseline-"))
+  try {
+    const path = join(root, "caddy.json")
+    const baseline = { apps: { http: { servers: { srv0: { listen: ["100.122.200.114:443"], routes: [] } } } } }
+    await writeFile(path, JSON.stringify(baseline))
+    const configR = projectRegistryDaemonConfigValidate({ repositoryPath: "/tmp/registry-target-reread" })
+    expect(configR.success).toBe(true)
+    if (!configR.success) return
+    const targetR = await projectRegistryDaemonCaddyTargetCreate(
+      { adminUrl: "http://127.0.0.1:2020", httpsListeners: ["100.122.200.114:443"], baseConfigPath: path },
+      configR.data,
+    )
+    if (!targetR.success) throw new Error(targetR.errorMessage)
+    const generated = { apps: { http: { servers: { srv0: { listen: ["100.122.200.114:443"], routes: [] } } } } }
+
+    await writeFile(
+      path,
+      JSON.stringify({
+        ...baseline,
+        apps: { ...baseline.apps, pki: { certificate_authorities: { local: { install_trust: false } } } },
+      }),
+    )
+    const reconciledR = await targetR.data.configReconcile!(generated as never, [])
+    expect(reconciledR).toMatchObject({
+      success: true,
+      data: { apps: { pki: { certificate_authorities: { local: { install_trust: false } } } } },
+    })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

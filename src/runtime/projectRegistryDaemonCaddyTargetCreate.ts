@@ -10,7 +10,11 @@ import { localDomainsCaddyConfigReconcileCreate } from "../local-domains/localDo
 import type { ProjectPrivateTlsGateSnapshot } from "../project/projectPrivateTlsGate.js"
 import type { ProjectRegistryDaemonConfig } from "./ProjectRegistryDaemonConfig.js"
 
-/** Baselines are loaded once, independently; running configs are never inferred as baselines. */
+/**
+ * Baselines are validated at open and re-read on every reconcile: a full `/load` replaces the whole live
+ * config, so a baseline changed after open (e.g. apps.pki install_trust) must not be dropped. Running configs
+ * are never inferred as baselines.
+ */
 export async function projectRegistryDaemonCaddyTargetCreate(
   target: CaddyInstanceTarget,
   config: ProjectRegistryDaemonConfig,
@@ -51,7 +55,10 @@ export async function projectRegistryDaemonCaddyTargetCreate(
     ...{
       configReconcile: async (generated, projects) => {
         // No imported route ownership/replacement authority is inferred.
-        const mergedR = caddyConfigBaseMerge(generated, { baseConfig: baseR.data })
+        const currentBaseR =
+          target.baseConfigPath === undefined ? baseR : await caddyConfigBaseRead(target.baseConfigPath)
+        if (!currentBaseR.success) return currentBaseR
+        const mergedR = caddyConfigBaseMerge(generated, { baseConfig: currentBaseR.data })
         if (!mergedR.success) return mergedR
         let merged = mergedR.data as unknown as CaddyConfig
         if (privateTlsReconcile !== undefined) {
