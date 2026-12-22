@@ -20,7 +20,7 @@ describe("tailscaleDnsmasqConfigRender", () => {
         "# NOTE (DNS-01): Caddy tls dns challenges must use explicit public resolvers, never this listener.",
         "port=53",
         "interface=tailscale0",
-        "bind-interfaces",
+        "bind-dynamic",
         "listen-address=100.122.200.114,127.0.0.1",
         "no-resolv",
         "bogus-priv",

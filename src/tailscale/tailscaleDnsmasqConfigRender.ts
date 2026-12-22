@@ -129,7 +129,7 @@ export function tailscaleDnsmasqConfigRender(input: unknown): Result<string> {
     "# NOTE (DNS-01): Caddy tls dns challenges must use explicit public resolvers, never this listener.",
     "port=53",
     "interface=tailscale0",
-    "bind-interfaces",
+    "bind-dynamic",
     `listen-address=${listenAddresses}`,
     "no-resolv",
     "bogus-priv",
