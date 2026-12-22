@@ -1713,7 +1713,8 @@ export function projectRegistryDaemonCreate(options: ProjectRegistryDaemonOption
       rollbackFailed = true
     }
     if (!daemonStopping()) state = "failed"
-    const result = createResultError(op, rollbackFailed ? "daemon startup rollback failed" : message)
+    // Keep the original startup cause: a failed rollback must not hide why startup failed.
+    const result = createResultError(op, rollbackFailed ? `${message}; daemon startup rollback failed` : message)
     if (state === "failed") terminationSettle(result)
     return result
   }

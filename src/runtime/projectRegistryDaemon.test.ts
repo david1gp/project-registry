@@ -1937,6 +1937,43 @@ describe("projectRegistryDaemonCreate", () => {
     expect((await daemonR.data.shutdown()).success).toBe(true)
   })
 
+  test("keeps the startup cause when startup rollback also fails", async () => {
+    const fakeFilesystem = filesystemCreate()
+    const daemonR = projectRegistryDaemonCreate({
+      config: config({ shutdownTimeoutMs: 1_000 }),
+      repository: repository(),
+      caddyApplication: {
+        start: async () => createResultError("caddy", "startup failed"),
+        startup: async () => createResultError("caddy", "startup failed"),
+        regenerate: async () => createResultError("caddy", "not started"),
+        projectChange: async () => createResultError("caddy", "not started"),
+        status: () => ({ pending: false }),
+        stop: async () => {
+          throw new Error("caddy stop unavailable")
+        },
+      },
+      filesystem: fakeFilesystem.filesystem,
+      serverFactory: () => ({ stop: () => undefined }),
+      timer: {
+        wait: async () => undefined,
+        setInterval: () => undefined,
+        clearInterval: () => undefined,
+        setTimeout: (callback) => callback,
+        clearTimeout: () => undefined,
+      },
+      requireRoot: false,
+    })
+    expect(daemonR.success).toBe(true)
+    if (!daemonR.success) return
+
+    const started = await daemonR.data.start()
+    expect(started.success).toBe(false)
+    if (started.success) return
+    expect(started.errorMessage).toContain("startup failed")
+    expect(started.errorMessage).toContain("daemon startup rollback failed")
+    await daemonR.data.shutdown()
+  })
+
   test("cleans a socket entry left by a failed server factory", async () => {
     const fakeFilesystem = filesystemCreate()
     let unlinkFailures = 1
