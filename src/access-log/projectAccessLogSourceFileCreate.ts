@@ -433,7 +433,7 @@ async function sourceFilesResolve(root: string, project: ProjectKey): Promise<Re
         ...(candidate.gzip === undefined ? [] : [{ base, encoding: "gzip" as const, name: candidate.gzip }]),
       ])
       .sort(archiveCandidateFileCompare)
-    for (let archiveIndex = 0; archiveIndex < archiveFiles.length; ) {
+    for (let archiveIndex = 0; archiveIndex < archiveFiles.length;) {
       const archiveCandidate = archiveFiles[archiveIndex]
       if (archiveCandidate === undefined) {
         archiveIndex += 1

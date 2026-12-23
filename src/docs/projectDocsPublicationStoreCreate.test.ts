@@ -107,7 +107,10 @@ describe("projectDocsPublicationStoreCreate", () => {
     expect(index).not.toContain("/elsewhere/setup.md")
     const files = await readdir(store.directory("alice"))
     const metadata = await readFile(
-      join(store.directory("alice"), files.find((name) => name.startsWith("page-"))!),
+      join(
+        store.directory("alice"),
+        files.find((name) => name.startsWith("page-"))!,
+      ),
       "utf8",
     )
     expect(metadata).toContain('"sourcePath":"/elsewhere/setup.md"')

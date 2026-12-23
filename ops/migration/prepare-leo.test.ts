@@ -524,7 +524,10 @@ exec /usr/bin/install "\${filtered[@]}"
       expect(secondBackupNames).toHaveLength(2)
       expect(new Set(secondBackupNames).size).toBe(2)
       expect(secondBackupNames).not.toEqual(firstBackupNames)
-      const secondBackup = join(backupRoot, secondBackupNames.find((name) => name !== firstBackupNames[0])!)
+      const secondBackup = join(
+        backupRoot,
+        secondBackupNames.find((name) => name !== firstBackupNames[0])!,
+      )
       expect((await stat(secondBackup)).mode & 0o777).toBe(0o700)
       expect(await readFile(join(secondBackup, "caddy-oidc.env"), "utf8")).not.toBe(liveOidcContents)
       expect(await readFile(join(directory, "setcap-called"), "utf8")).toBe(

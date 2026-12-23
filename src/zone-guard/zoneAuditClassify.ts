@@ -138,14 +138,12 @@ export function zoneAuditClassify(input: ZoneAuditClassifyInput): ZoneAuditFindi
   const caddyFindings = [...new Set(input.caddyPublicHostnames.map(projectDomainNormalize))]
     .filter((hostname) => zoneGuardHostnameInZone(hostname, zone))
     .sort()
-    .map(
-      (hostname): ZoneAuditFinding => ({
-        source: "caddy",
-        classification: "violation",
-        hostname,
-        reason: "public Caddy serves the zone host",
-        ...(publicRows.has(hostname) ? { project: publicRows.get(hostname)! } : {}),
-      }),
-    )
+    .map((hostname): ZoneAuditFinding => ({
+      source: "caddy",
+      classification: "violation",
+      hostname,
+      reason: "public Caddy serves the zone host",
+      ...(publicRows.has(hostname) ? { project: publicRows.get(hostname)! } : {}),
+    }))
   return [...recordFindings, ...findings, ...caddyFindings]
 }
