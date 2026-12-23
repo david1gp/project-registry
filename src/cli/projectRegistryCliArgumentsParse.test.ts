@@ -147,6 +147,7 @@ describe("projectRegistryCliArgumentsParse", () => {
     [["user", "default-domain", "set", "Example.COM."], { kind: "user-default-domain-set", domain: "example.com" }],
     [["user", "default-domain", "unset"], { kind: "user-default-domain-unset" }],
     [["dev", "ls"], { kind: "dev-ls" }],
+    [["port", "next"], { kind: "port-next" }],
     [["dev", "up", "site"], { kind: "dev-up", name: "site" }],
     [["dev", "up", "site", "--ttl", "3600000"], { kind: "dev-up", name: "site", ttlMs: 3600000 }],
     [["dev", "up", "site", "--ttl=60000"], { kind: "dev-up", name: "site", ttlMs: 60000 }],
@@ -564,6 +565,8 @@ describe("projectRegistryCliArgumentsParse", () => {
       "Options --dev-command and --clear-dev-command cannot be combined.",
     ],
     [["dev", "ls", "extra"], "Unknown command or invalid syntax: dev ls extra."],
+    [["port", "next", "3000"], "Usage: project-registry port next"],
+    [["port", "list"], "Usage: project-registry port next"],
     [
       ["svc", "reload", "archive"],
       "Usage: project-registry svc status|logs|start|stop|restart|enable|disable <project> [--service <id>].",

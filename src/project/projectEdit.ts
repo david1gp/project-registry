@@ -3,6 +3,7 @@ import type { ProjectRepositoryMutation } from "../project-store/ProjectReposito
 import type { Project } from "./Project.js"
 import type { ProjectMutationOptions } from "./ProjectMutationOptions.js"
 import type { ProjectUseCaseOptions } from "./ProjectUseCaseOptions.js"
+import { projectListeningPortsRead } from "./projectListeningPortsRead.js"
 import { projectCanonicalNormalize } from "./projectCanonicalNormalize.js"
 import type { ProjectCanonical } from "./projectCanonicalSchema.js"
 import { projectCanonicalToLegacy } from "./projectCanonicalToLegacy.js"
@@ -245,9 +246,13 @@ export async function projectEdit(
   const tailscaleR = projectTailscalePrivateRoutesValidate(visibilityAppliedInput, key.owner, op, grandfatheredDomains)
   if (!tailscaleR.success) return tailscaleR
 
+  const listeningR = await projectListeningPortsRead(options)
+  if (!listeningR.success) return listeningR
+
   const projectR = projectCanonicalNormalize(visibilityAppliedInput, {
     projects: snapshotR.data.projects,
     portRange: options.portRange,
+    reservedPorts: listeningR.data,
     excludeKey: key,
     excludeProject: existingCanonicalR.data,
     allocatePortServiceIds,

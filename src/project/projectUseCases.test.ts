@@ -424,6 +424,46 @@ describe("project use cases", () => {
     })
   })
 
+  test("skips ports held by live listeners when creating and editing a service", async () => {
+    const repository = repositoryCreate([])
+    const access = accessCreate({ subject: "admin-subject", username: "alice", role: "admin" }, { bob: "admin" })
+    const listening = { success: true as const, data: [3000, 3001] }
+    const options = {
+      ...useCaseOptions(repository, access, { from: 3000, to: 3003 }),
+      listeningPorts: async () => listening,
+    } satisfies ProjectUseCaseOptions
+
+    const created = await projectCreate(
+      options,
+      { owner: "bob", name: "listened", caddy: { domains: ["listened.example"] } },
+      { expectedRevision: currentRevision },
+    )
+
+    expect(created.success).toBe(true)
+    expect(repository.calls.create[0]).toMatchObject({
+      project: { services: [expect.objectContaining({ caddy: expect.objectContaining({ port: 3002 }) })] },
+    })
+  })
+
+  test("fails the create with the listener error instead of allocating blind", async () => {
+    const repository = repositoryCreate([])
+    const access = accessCreate({ subject: "admin-subject", username: "alice", role: "admin" }, { bob: "admin" })
+    const options = {
+      ...useCaseOptions(repository, access, { from: 3000, to: 3003 }),
+      listeningPorts: async () =>
+        createResultError("projectListeningPortsRead.test", "cannot inspect listening sockets"),
+    } satisfies ProjectUseCaseOptions
+
+    const created = await projectCreate(
+      options,
+      { owner: "bob", name: "blind", caddy: { domains: ["blind.example"] } },
+      { expectedRevision: currentRevision },
+    )
+
+    expect(created).toMatchObject({ success: false, errorMessage: "cannot inspect listening sockets" })
+    expect(repository.calls.create).toHaveLength(0)
+  })
+
   test("edits complete registry state without changing owner/name and propagates stale revisions", async () => {
     const repository = repositoryCreate([project("alice", "catalog", 3000), project("bob", "other", 3001)])
     const access = accessCreate({ subject: "alice-subject", username: "alice", role: "own" }, { alice: "own" })

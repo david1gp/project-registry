@@ -1049,6 +1049,12 @@ export function projectRegistryCliArgumentsParse(args: readonly string[]): Resul
       socket,
     })
   }
+  if (subject === "port") {
+    if (action !== "next" || value !== undefined || extra.length > 0 || hasMutationOptions || hasAccessLogOptions) {
+      return createResultError(op, "Usage: project-registry port next")
+    }
+    return createResult({ command: { kind: "port-next" }, json, socket })
+  }
   if (subject === "svc") {
     const verbs = ["status", "logs", "start", "stop", "restart", "enable", "disable"] as const
     const verb = verbs.find((candidate) => candidate === action)

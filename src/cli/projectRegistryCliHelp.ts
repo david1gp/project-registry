@@ -41,6 +41,7 @@ Commands:
   dev up <project> [--dir <path>] [--root <path>] [--service <id>] [--ttl <ms>]
   dev down <project> [--dir <path>] [--all]
   dev ls
+  port next
   svc status|start|stop|restart|enable|disable <project> [--service <id>]
   svc logs <project> [--service <id>] [-n <lines>] [-f]
   aot rebuild [<project>] [--all] [--force]
@@ -114,6 +115,7 @@ Dev servers (dark-gated; the daemon needs PROJECT_REGISTRY_DEV_ENABLED=true):
   dev down <project> [--dir <path>] [--all]
                               Stop the checkout's server, or all your leases with --all
   dev ls                        List on-demand dev servers
+  port next                     Print the port a new service would be allocated now (skips live listeners)
   --ttl <ms>                    Dev server hard lifetime in milliseconds from creation, up to 86400000,
                               default 14400000 (4h); activity never extends it (dev up only)
   --dir <path>                  Checkout directory (default: current directory; up/down only)

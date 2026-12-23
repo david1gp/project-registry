@@ -54,7 +54,9 @@ import { projectPagesDomainAdd } from "../project/projectPagesDomainAdd.js"
 import { projectPagesDomainAdopt } from "../project/projectPagesDomainAdopt.js"
 import { projectPagesDomainList } from "../project/projectPagesDomainList.js"
 import { projectPagesDomainRemove } from "../project/projectPagesDomainRemove.js"
-import type { ProjectPortRange } from "../project/projectPortNext.js"
+import { projectListeningPortsRead } from "../project/projectListeningPortsRead.js"
+import { type ProjectPortRange, projectPortNext } from "../project/projectPortNext.js"
+import type { ProjectUseCaseOptions } from "../project/ProjectUseCaseOptions.js"
 import { projectServiceDelete } from "../project/projectServiceDelete.js"
 import { type ProjectStaticAclRepairOptions, projectStaticAclRepair } from "../project/projectStaticAclRepair.js"
 import type { ProjectRepository } from "../project-store/ProjectRepository.js"
@@ -78,6 +80,7 @@ type ApiHandlerOptions = {
   caddyApplication: Pick<CaddyApplication, "projectChange" | "regenerate" | "status">
   configOptions?: CaddyConfigOptions
   portRange?: ProjectPortRange
+  listeningPorts?: ProjectUseCaseOptions["listeningPorts"]
   defaultUserDomains?: Readonly<Record<string, string>>
   privateDnsGrandfatheredHostnames?: readonly string[]
   docsPublishers?: Readonly<Record<string, readonly string[]>>
@@ -137,6 +140,7 @@ type ApiRoute =
   | { kind: "history"; legacy: boolean; owner?: string; name?: string }
   | { kind: "config"; legacy: boolean }
   | { kind: "status"; legacy: false }
+  | { kind: "port-next"; legacy: false }
   | { kind: "version"; legacy: false }
   | { kind: "regenerate"; legacy: boolean }
   | { kind: "default-domain"; legacy: false; owner: string }
@@ -277,6 +281,7 @@ function routeParse(path: string, method: string): ApiRoute | undefined {
   if (path === "/history") return { kind: "history", legacy: true }
   if (path === "/api/v1/caddy/config") return { kind: "config", legacy: false }
   if (path === "/api/v1/caddy/status") return { kind: "status", legacy: false }
+  if (path === "/api/v1/ports/next") return { kind: "port-next", legacy: false }
   if (path === "/api/v1/version") return { kind: "version", legacy: false }
   if (path === "/api/v1/caddy/regenerate") return { kind: "regenerate", legacy: false }
   if (path === "/regenerate") return { kind: "regenerate", legacy: true }
@@ -654,6 +659,7 @@ function routeMethods(route: ApiRoute): readonly string[] {
   if (route.kind === "project-by-port") return ["DELETE"]
   if (route.kind === "default-domain") return ["GET", "PUT", "DELETE"]
   if (route.kind === "cloudflare-token") return ["PUT"]
+  if (route.kind === "port-next") return ["GET"]
   if (route.kind === "dev-ls") return ["GET"]
   if (route.kind === "dev-up") return ["POST"]
   if (route.kind === "dev-down") return ["DELETE"]
@@ -1205,6 +1211,7 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
       repository: options.repository,
       access: resolvedAccess,
       portRange: options.portRange,
+      ...(options.listeningPorts === undefined ? {} : { listeningPorts: options.listeningPorts }),
       defaultUserDomains: options.defaultUserDomains,
       privateDnsGrandfatheredHostnames: options.privateDnsGrandfatheredHostnames,
     }
@@ -2413,6 +2420,17 @@ export function projectRegistryApiHandlerCreate(options: ApiHandlerOptions): Pro
       )
       if (!checkR.success) return resultErrorResponse(checkR, route.legacy, "projects")
       return successResponse(checkR.data)
+    }
+
+    if (route.kind === "port-next") {
+      // The port a new service would get right now: outside the port range, not held by a project, and not listened on.
+      const snapshotR = await options.repository.read()
+      if (!snapshotR.success) return resultErrorResponse(snapshotR, false, "projects")
+      const listeningR = await projectListeningPortsRead(useCaseOptions)
+      if (!listeningR.success) return resultErrorResponse(listeningR, false, "projects")
+      const portR = projectPortNext(snapshotR.data.projects, useCaseOptions.portRange, undefined, listeningR.data)
+      if (!portR.success) return resultErrorResponse(portR, false, "projects")
+      return successResponse({ port: portR.data })
     }
 
     if (route.kind === "history") {

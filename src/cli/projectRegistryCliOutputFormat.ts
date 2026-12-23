@@ -183,6 +183,7 @@ const devLeaseSchema = a.looseObject({
   createdAt: a.pipe(a.number(), a.integer()),
 })
 const devListSchema = a.object({ leases: a.array(devLeaseSchema) })
+const portNextSchema = a.object({ port: a.pipe(a.number(), a.integer(), a.minValue(1), a.maxValue(65535)) })
 const devDownSchema = a.looseObject({
   project: a.string(),
   owner: a.string(),
@@ -449,6 +450,11 @@ export function projectRegistryCliOutputFormat(
     if (!parsedR.success) return parsedR
     parsedData = parsedR.data
   }
+  if (command.kind === "port-next") {
+    const parsedR = dataParse(portNextSchema, data, "port")
+    if (!parsedR.success) return parsedR
+    parsedData = parsedR.data
+  }
   if (command.kind === "dev-ls") {
     const parsedR = dataParse(devListSchema, data, "dev server list")
     if (!parsedR.success) return parsedR
@@ -632,6 +638,9 @@ export function projectRegistryCliOutputFormat(
       `${perms.applied ? "Repaired" : "Would repair"} ${perms.repairedCount} of ${perms.checked} owned path(s)${scope}`,
     )
     return createResult(`${lines.join("\n")}\n`)
+  }
+  if (command.kind === "port-next") {
+    return createResult(`${(parsedData as a.InferOutput<typeof portNextSchema>).port}\n`)
   }
   if (command.kind === "dev-ls") {
     const listed = parsedData as a.InferOutput<typeof devListSchema>

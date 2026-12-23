@@ -971,6 +971,22 @@ describe("projectRegistryApiHandlerCreate", () => {
     expect(version.body).toEqual({ success: true, data: { version: pkg.version } })
   })
 
+  test("allocates the next free port around live listeners for any authenticated owner", async () => {
+    const repository = repositoryCreate()
+    const listening = [3000, 3001]
+    const handler = projectRegistryApiHandlerCreate({
+      repository,
+      caddyApplication: caddyApplicationCreate(),
+      portRange: { from: 3000, to: 3999 },
+      listeningPorts: async () => ({ success: true, data: listening }),
+    })
+
+    const next = await requestJson(handler, "/api/v1/ports/next", { transport: "unix", username: "leo" })
+
+    expect(next.response.status).toBe(200)
+    expect(next.body).toEqual({ success: true, data: { port: 3002 } })
+  })
+
   test("adds Cloudflare DNS status alongside Caddy status without changing the envelope", async () => {
     const cloudflareDns = {
       enabled: true,

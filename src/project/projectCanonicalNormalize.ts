@@ -67,6 +67,7 @@ function canonicalExternalPortlessNormalize(
     }
   }
 
+  const listeningPorts = options.reservedPorts ?? []
   const servicesWithPorts = [...services]
   for (let index = 0; index < servicesWithPorts.length; index += 1) {
     const service = servicesWithPorts[index]
@@ -84,12 +85,10 @@ function canonicalExternalPortlessNormalize(
     )
       continue
 
-    const portR = projectPortNext(
-      options.projects ?? [],
-      options.portRange,
-      options.excludeKey,
-      reserveSiblingPorts ? reservedPorts : [],
-    )
+    const portR = projectPortNext(options.projects ?? [], options.portRange, options.excludeKey, [
+      ...listeningPorts,
+      ...reservedPorts,
+    ])
     if (!portR.success) return portR
     servicesWithPorts[index] = { ...serviceRecord, caddy: { ...(caddy as Record<string, unknown>), port: portR.data } }
     if (reserveSiblingPorts && canonicalServiceIsLocal(serviceRecord)) reservedPorts.push(portR.data)

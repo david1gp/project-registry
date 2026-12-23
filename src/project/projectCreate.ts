@@ -5,6 +5,7 @@ import type { ProjectMutationOptions } from "./ProjectMutationOptions.js"
 import type { ProjectUseCaseOptions } from "./ProjectUseCaseOptions.js"
 import { projectCanonicalNormalize } from "./projectCanonicalNormalize.js"
 import { projectMutationExpectedRevision } from "./projectMutationExpectedRevision.js"
+import { projectListeningPortsRead } from "./projectListeningPortsRead.js"
 import { projectNetworkVisibilityDefault } from "./projectNetworkVisibilityDefault.js"
 import { projectOwnerWriteAuthorize } from "./projectOwnerWriteAuthorize.js"
 import { projectTailscalePrivateRoutesValidate } from "./projectTailscalePrivateRoutesValidate.js"
@@ -106,9 +107,13 @@ export async function projectCreate(
   )
   if (!tailscaleR.success) return tailscaleR
 
+  const listeningR = await projectListeningPortsRead(options)
+  if (!listeningR.success) return listeningR
+
   const projectR = projectCanonicalNormalize(visibilityAppliedInput, {
     projects: snapshotR.data.projects,
     portRange: options.portRange,
+    reservedPorts: listeningR.data,
     defaultUserDomains: options.defaultUserDomains,
     defaultUserDomain: defaultDomainR.data,
   })

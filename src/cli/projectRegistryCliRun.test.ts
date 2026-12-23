@@ -102,6 +102,7 @@ describe("projectRegistryCliRun", () => {
     [["config"], { apps: {} }, "/config"],
     [["config", "apps.http servers"], [], "/config?select=apps.http+servers"],
     [["status"], status, "/api/v1/caddy/status"],
+    [["port", "next"], { port: 3042 }, "/api/v1/ports/next"],
     [["version"], version, "/api/v1/version"],
   ] as const)("uses the read API path for %p", async (args, data, expectedPath) => {
     const paths: string[] = []

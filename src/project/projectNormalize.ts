@@ -15,6 +15,8 @@ export type ProjectNormalizeOptions = {
   defaultUserDomain?: string | null
   excludeKey?: ProjectKey
   excludeProject?: ProjectAny
+  /** Ports held by live listeners outside the registry (other users' dev servers); never allocated. */
+  reservedPorts?: readonly number[]
 }
 
 function recordValue(input: unknown): Record<string, unknown> | null {
@@ -196,7 +198,7 @@ export function projectNormalize(input: unknown, options: ProjectNormalizeOption
   let normalized: ProjectInput = parsed.output
   if (normalized.caddy && normalized.caddy.port === undefined) {
     const excludeKey = options.excludeProject ?? options.excludeKey
-    const portResult = projectPortNext(options.projects ?? [], options.portRange, excludeKey)
+    const portResult = projectPortNext(options.projects ?? [], options.portRange, excludeKey, options.reservedPorts)
     if (!portResult.success) return portResult
     normalized = { ...normalized, caddy: { ...normalized.caddy, port: portResult.data } }
   }

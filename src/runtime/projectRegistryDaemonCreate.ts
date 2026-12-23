@@ -9,6 +9,7 @@ import { devLeaseReconcile } from "../dev/devLeaseReconcile.js"
 import { devLeaseTrackingCreate } from "../dev/devLeaseTrackingCreate.js"
 import { devLeaseTrackingFilesystemDefault } from "../dev/devLeaseTrackingFilesystemDefault.js"
 import { devLeaseTrackingPath } from "../dev/devLeaseTrackingPath.js"
+import { devListeningSockets } from "../dev/devListeningSockets.js"
 import { devProcessRunnerDefault } from "../dev/devProcessRunnerDefault.js"
 import { devProjectFilesystemDefault } from "../dev/devProjectFilesystemDefault.js"
 import { projectDocsPublicationStoreCreate } from "../docs/projectDocsPublicationStoreCreate.js"
@@ -1530,6 +1531,11 @@ export function projectRegistryDaemonCreate(options: ProjectRegistryDaemonOption
         ...(config.caddyAccessLogRoot === undefined ? {} : { caddyAccessLogRoot: config.caddyAccessLogRoot }),
       },
       portRange: config.portRange,
+      listeningPorts: async () => {
+        const socketsR = await devListeningSockets(devProcessRunner)
+        if (!socketsR.success) return socketsR
+        return createResult(socketsR.data.map((socket) => socket.port))
+      },
       defaultUserDomains: config.defaultUserDomains,
       privateDnsGrandfatheredHostnames: config.privateDns.grandfatheredHostnames,
       docsPublishers: config.docsPublishers,

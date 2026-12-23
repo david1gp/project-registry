@@ -65,6 +65,7 @@ export type ProjectRegistryCliInvocation = {
     | { kind: "dev-up"; name: string; ttlMs?: number; service?: string; root?: string; directory?: string }
     | { kind: "dev-down"; name: string; directory?: string; all?: boolean }
     | { kind: "dev-ls" }
+    | { kind: "port-next" }
     | {
         kind: "svc"
         verb: "status" | "logs" | "start" | "stop" | "restart" | "enable" | "disable"
