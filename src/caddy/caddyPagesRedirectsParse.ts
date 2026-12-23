@@ -10,7 +10,7 @@ const statuses = new Set<number>([200, 301, 302, 303, 307, 308])
 
 // Targets reach Caddy as placeholder-expanded strings; braces are escaped later,
 // backslashes and control characters are refused outright.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are rejected on purpose
+// eslint-disable-next-line no-control-regex -- control characters are rejected on purpose
 const unsafeTarget = /[\\\u0000-\u001f\u007f]/
 
 function targetIsValid(to: string, status: CaddyPagesRedirectStatus): boolean {

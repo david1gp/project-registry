@@ -19,7 +19,7 @@ const regexMeta = /[.*+?^${}()|[\]\\]/g
 
 export function caddyPagesPatternCompile(pattern: string): CaddyPagesPattern | undefined {
   if (!pattern.startsWith("/")) return undefined
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are rejected on purpose
+  // eslint-disable-next-line no-control-regex -- control characters are rejected on purpose
   if (/[\s?#{}\\\u0000-\u001f\u007f]/.test(pattern)) return undefined
   const names: string[] = []
   let regex = "^"

@@ -7,7 +7,7 @@ const maximumLineLength = 2_000
 
 // RFC 9110 token.
 const headerNamePattern = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
-// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are rejected on purpose
+// eslint-disable-next-line no-control-regex -- control characters are rejected on purpose
 const unsafeValue = /[\\\u0000-\u0008\u000a-\u001f\u007f]/
 
 /**

@@ -493,7 +493,8 @@ On startup/readiness/enablement failure, the script stops and verifies both repl
 - `bun run dev` watch tests
 - `bun run test` run tests once
 - `bun run build` emit `dist/`
-- `bun run format` biome format
+- `bun run format` bun fmt
+- `bun run lint` bun lint
 - `bun run release` version, changelog, GitHub release, then deploy (the release commit, so the daemon serves the released tree; `--no-deploy` skips)
 - `bun run deploy` deploy the working tree without releasing
 
