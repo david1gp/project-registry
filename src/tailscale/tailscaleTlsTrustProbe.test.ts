@@ -102,7 +102,7 @@ describe("tailscaleTlsTrustProbeCreate", () => {
     expect(probed.errorMessage).toContain("closed.probe.test")
   })
 
-  test("rejects invalid node addresses, ports, and hostnames", () => {
+  test("rejects invalid node addresses, ports, and hostnames", async () => {
     expect(tailscaleTlsTrustProbeCreate({ nodeAddress: "not-an-ip" }).success).toBe(false)
     expect(tailscaleTlsTrustProbeCreate({ nodeAddress: "::1" }).success).toBe(false)
     expect(tailscaleTlsTrustProbeCreate({ nodeAddress: "127.0.0.1", port: 0 }).success).toBe(false)
@@ -111,7 +111,7 @@ describe("tailscaleTlsTrustProbeCreate", () => {
     const probeR = tailscaleTlsTrustProbeCreate({ nodeAddress: "127.0.0.1" })
     expect(probeR.success).toBe(true)
     if (!probeR.success) return
-    expect(probeR.data.probe("")).resolves.toMatchObject({ success: false })
-    expect(probeR.data.probe("127.0.0.1")).resolves.toMatchObject({ success: false })
+    await expect(probeR.data.probe("")).resolves.toMatchObject({ success: false })
+    await expect(probeR.data.probe("127.0.0.1")).resolves.toMatchObject({ success: false })
   })
 })
